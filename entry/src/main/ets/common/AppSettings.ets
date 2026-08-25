@@ -4,6 +4,7 @@ import i18n from '@ohos.i18n';
 
 export const APP_THEME_KEY: string = 'appThemeMode';
 export const APP_LANGUAGE_KEY: string = 'appLanguage';
+export const DEBUG_KEEP_SCREEN_ON_KEY: string = 'debugKeepScreenOn';
 export const THEME_LIGHT: string = 'light';
 export const THEME_DARK: string = 'dark';
 export const LANG_SYSTEM: string = 'system';
@@ -25,8 +26,10 @@ class AppSettingsStore {
       this.store = dataPreferences.getPreferencesSync(context, { name: PREFERENCES_NAME });
       const themeValue: string = this.normalizeTheme(this.store.getSync(APP_THEME_KEY, THEME_LIGHT) as string);
       const languageValue: string = this.normalizeLanguage(this.store.getSync(APP_LANGUAGE_KEY, LANG_SYSTEM) as string);
+      const keepScreenOn: boolean = this.store.getSync(DEBUG_KEEP_SCREEN_ON_KEY, true) as boolean;
       AppStorage.setOrCreate<string>(APP_THEME_KEY, themeValue);
       AppStorage.setOrCreate<string>(APP_LANGUAGE_KEY, languageValue);
+      AppStorage.setOrCreate<boolean>(DEBUG_KEEP_SCREEN_ON_KEY, keepScreenOn);
       this.initialized = true;
     } catch (error) {
       this.store = undefined;
@@ -58,9 +61,20 @@ class AppSettingsStore {
     this.persist(APP_LANGUAGE_KEY, nextLanguage);
   }
 
+  isDebugKeepScreenOn(): boolean {
+    const stored: boolean | undefined = AppStorage.get<boolean>(DEBUG_KEEP_SCREEN_ON_KEY);
+    return stored === undefined ? true : stored;
+  }
+
+  setDebugKeepScreenOn(enabled: boolean): void {
+    AppStorage.setOrCreate<boolean>(DEBUG_KEEP_SCREEN_ON_KEY, enabled);
+    this.persist(DEBUG_KEEP_SCREEN_ON_KEY, enabled);
+  }
+
   private ensureStorageDefaults(): void {
     AppStorage.setOrCreate<string>(APP_THEME_KEY, THEME_LIGHT);
     AppStorage.setOrCreate<string>(APP_LANGUAGE_KEY, LANG_SYSTEM);
+    AppStorage.setOrCreate<boolean>(DEBUG_KEEP_SCREEN_ON_KEY, true);
   }
 
   private normalizeTheme(mode: string): string {
@@ -74,7 +88,7 @@ class AppSettingsStore {
     return LANG_ZH;
   }
 
-  private persist(key: string, value: string): void {
+  private persist(key: string, value: string | boolean): void {
     const store: dataPreferences.Preferences | undefined = this.store;
     if (store === undefined) {
       return;

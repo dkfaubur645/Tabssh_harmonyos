@@ -110,6 +110,13 @@ std::string OpenShell(const std::string& sessionId)
     return channelId;
 }
 
+NativeResult ExecCommand(const std::string& sessionId, const std::string& command)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_sessions.find(sessionId) == g_sessions.end()) return {false, 404, "session not found", ""};
+    return {true, 0, "mock command completed", "mock: " + command + "\n"};
+}
+
 NativeResult Write(const std::string& channelId, const std::string& data)
 {
     std::lock_guard<std::mutex> lock(g_mutex);

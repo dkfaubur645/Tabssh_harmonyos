@@ -286,6 +286,22 @@ ProfileConfig ParseProfile(std::string& json)
     return profile;
 }
 
+std::string NormalizeSshHost(const std::string& rawHost)
+{
+    size_t first = 0;
+    while (first < rawHost.size() && std::isspace(static_cast<unsigned char>(rawHost[first]))) ++first;
+    size_t last = rawHost.size();
+    while (last > first && std::isspace(static_cast<unsigned char>(rawHost[last - 1]))) --last;
+    std::string host = rawHost.substr(first, last - first);
+
+    // Connection editors and imported OpenSSH configs commonly retain URI-style
+    // brackets around an IPv6 literal. getaddrinfo expects the literal itself.
+    if (host.size() >= 2 && host.front() == '[' && host.back() == ']') {
+        host = host.substr(1, host.size() - 2);
+    }
+    return host;
+}
+
 bool ConstantTimeEqual(const std::string& left, const std::string& right)
 {
     size_t maximum = std::max(left.size(), right.size());
@@ -349,21 +365,36 @@ std::string SessionError(LIBSSH2_SESSION* session, const std::string& fallback)
 
 int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds, std::string& error)
 {
+    const std::string normalizedHost = NormalizeSshHost(host);
+    if (normalizedHost.empty()) {
+        error = "host is required";
+        return -1;
+    }
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
     addrinfo* addresses = nullptr;
     std::string service = std::to_string(port);
-    int lookup = getaddrinfo(host.c_str(), service.c_str(), &hints, &addresses);
+    int lookup = getaddrinfo(normalizedHost.c_str(), service.c_str(), &hints, &addresses);
     if (lookup != 0) {
         error = std::string("DNS resolution failed: ") + gai_strerror(lookup);
         return -1;
     }
     int connectedSocket = -1;
+    bool triedIpv4 = false;
+    bool triedIpv6 = false;
+    int lastSocketError = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
     for (addrinfo* address = addresses; address != nullptr; address = address->ai_next) {
+        if (RemainingMilliseconds(deadline) <= 0) break;
+        triedIpv4 = triedIpv4 || address->ai_family == AF_INET;
+        triedIpv6 = triedIpv6 || address->ai_family == AF_INET6;
         int socketFd = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-        if (socketFd < 0) continue;
+        if (socketFd < 0) {
+            lastSocketError = errno;
+            continue;
+        }
         int flags = fcntl(socketFd, F_GETFL, 0);
         if (flags < 0 || fcntl(socketFd, F_SETFL, flags | O_NONBLOCK) < 0) {
             close(socketFd);
@@ -375,12 +406,13 @@ int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds, s
             break;
         }
         if (errno != EINPROGRESS) {
+            lastSocketError = errno;
             close(socketFd);
             continue;
         }
         pollfd descriptor{socketFd, POLLOUT, 0};
         do {
-            result = poll(&descriptor, 1, timeoutMilliseconds);
+            result = poll(&descriptor, 1, RemainingMilliseconds(deadline));
         } while (result < 0 && errno == EINTR);
         if (result > 0 && (descriptor.revents & POLLOUT) != 0) {
             int socketError = 0;
@@ -389,11 +421,23 @@ int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds, s
                 connectedSocket = socketFd;
                 break;
             }
+            lastSocketError = socketError;
+        } else if (result < 0) {
+            lastSocketError = errno;
         }
         close(socketFd);
     }
     freeaddrinfo(addresses);
-    if (connectedSocket < 0) error = "TCP connection failed or timed out";
+    if (connectedSocket < 0) {
+        std::string family = triedIpv4 && triedIpv6 ? "IPv4/IPv6" : (triedIpv6 ? "IPv6" : "IPv4");
+        if (RemainingMilliseconds(deadline) <= 0) {
+            error = family + " TCP connection timed out";
+        } else if (lastSocketError != 0) {
+            error = family + " TCP connection failed: " + std::string(std::strerror(lastSocketError));
+        } else {
+            error = family + " TCP connection failed";
+        }
+    }
     return connectedSocket;
 }
 
@@ -1226,6 +1270,65 @@ std::string OpenShell(const std::string& sessionId)
     std::string channelId = NextId("channel");
     g_channels[channelId] = ChannelState{sessionId, channel, 80, 24};
     return channelId;
+}
+
+NativeResult ExecCommand(const std::string& sessionId, const std::string& command)
+{
+    if (command.empty() || command.size() > 16384) {
+        return {false, kInvalidProfile, "command must contain 1 to 16384 bytes", ""};
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    SessionState* session = FindAuthenticatedSession(sessionId);
+    if (session == nullptr) return {false, kNotConnected, "session is not authenticated", ""};
+    auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(session->profile.timeoutMilliseconds);
+    LIBSSH2_CHANNEL* channel = nullptr;
+    do {
+        channel = libssh2_channel_open_ex(session->session, "session", 7, LIBSSH2_CHANNEL_WINDOW_DEFAULT,
+            LIBSSH2_CHANNEL_PACKET_DEFAULT, nullptr, 0);
+        if (channel == nullptr && libssh2_session_last_errno(session->session) == LIBSSH2_ERROR_EAGAIN &&
+            !WaitForChannel(*session, deadline)) return {false, kTimeout, "exec channel open timed out", ""};
+    } while (channel == nullptr && libssh2_session_last_errno(session->session) == LIBSSH2_ERROR_EAGAIN);
+    if (channel == nullptr) return {false, libssh2_session_last_errno(session->session),
+        SessionError(session->session, "exec channel open failed"), ""};
+    int result;
+    do {
+        result = libssh2_channel_process_startup(channel, "exec", 4, command.c_str(),
+            static_cast<unsigned int>(command.size()));
+        if (result == LIBSSH2_ERROR_EAGAIN && !WaitForChannel(*session, deadline)) {
+            CloseChannelInternal(*session, channel);
+            return {false, kTimeout, "command start timed out", ""};
+        }
+    } while (result == LIBSSH2_ERROR_EAGAIN);
+    if (result != 0) {
+        const std::string message = SessionError(session->session, "command start failed");
+        CloseChannelInternal(*session, channel);
+        return {false, result, message, ""};
+    }
+    std::string output;
+    char buffer[16384];
+    while (output.size() < 524288) {
+        bool madeProgress = false;
+        for (int streamId : {0, 1}) {
+            ssize_t bytes = libssh2_channel_read_ex(channel, streamId, buffer, sizeof(buffer));
+            if (bytes > 0) {
+                output.append(buffer, static_cast<size_t>(bytes));
+                madeProgress = true;
+            } else if (bytes != 0 && bytes != LIBSSH2_ERROR_EAGAIN) {
+                const std::string message = SessionError(session->session, "command read failed");
+                CloseChannelInternal(*session, channel);
+                return {false, static_cast<int32_t>(bytes), message, output};
+            }
+        }
+        if (libssh2_channel_eof(channel) != 0) break;
+        if (!madeProgress && !WaitForChannel(*session, deadline)) {
+            CloseChannelInternal(*session, channel);
+            return {false, kTimeout, "command read timed out", output};
+        }
+    }
+    const int32_t exitStatus = static_cast<int32_t>(libssh2_channel_get_exit_status(channel));
+    CloseChannelInternal(*session, channel);
+    return {exitStatus == 0, exitStatus, exitStatus == 0 ? "command completed" : "command failed", output};
 }
 
 NativeResult Write(const std::string& channelId, const std::string& data)

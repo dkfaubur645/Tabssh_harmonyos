@@ -9,6 +9,7 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     AppSettingsRepository.initialize(this.context);
     AppStorage.setOrCreate<number>('profileRefreshToken', new Date().getTime());
+    AppStorage.setOrCreate<number>('avoidKeyboardHeight', 0);
     windowStage.getMainWindow()
       .then((mainWindow: window.Window) => this.configureMainWindow(mainWindow))
       .catch(() => {});
@@ -26,6 +27,7 @@ export default class EntryAbility extends UIAbility {
     const isDark: boolean = AppSettingsRepository.currentThemeMode() === THEME_DARK;
     const barContentColor: string = isDark ? '#F8FAFC' : '#111827';
     mainWindow.setWindowPrivacyMode(true).catch(() => {});
+    mainWindow.setWindowKeepScreenOn(AppSettingsRepository.isDebugKeepScreenOn()).catch(() => {});
     mainWindow.setWindowLayoutFullScreen(true).catch(() => {});
     mainWindow.setWindowSystemBarEnable(['status', 'navigation']).catch(() => {});
     mainWindow.setWindowSystemBarProperties({
@@ -38,6 +40,10 @@ export default class EntryAbility extends UIAbility {
     }).catch(() => {});
     this.updateAvoidAreas(mainWindow);
     mainWindow.on('windowRectChange', () => this.updateAvoidAreas(mainWindow));
+    mainWindow.on('keyboardHeightChange', (height: number) => {
+      const keyboardHeightVp: number = Math.ceil(height / this.displayDensity());
+      AppStorage.setOrCreate<number>('avoidKeyboardHeight', keyboardHeightVp > 0 ? keyboardHeightVp : 0);
+    });
   }
 
   private updateAvoidAreas(mainWindow: window.Window): void {

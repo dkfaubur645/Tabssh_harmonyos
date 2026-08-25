@@ -43,6 +43,10 @@ export class NativeSshCore {
     return await nativeSsh.openShell(sessionId);
   }
 
+  static async execCommand(sessionId: string, command: string): Promise<NativeJsonResult> {
+    return parseResult(await nativeSsh.execCommand(sessionId, command));
+  }
+
   static async write(channelId: string, text: string): Promise<NativeJsonResult> {
     return parseResult(await nativeSsh.write(channelId, text));
   }

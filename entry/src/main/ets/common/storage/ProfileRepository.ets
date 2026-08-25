@@ -26,6 +26,7 @@ import {
   createDefaultProfileFilter,
   normalizeConnectionGroup
 } from '../models/ConnectionGroup';
+import { CredentialStore } from '../security/CredentialStore';
 
 const RDB_NAME: string = 'opentabssh_profiles.db';
 const TABLE_PROFILES: string = 'connection_profiles';
@@ -165,15 +166,34 @@ class MemoryProfileRepository {
     return cloneProfile(found);
   }
 
+  getWithCredentials(id: string): ConnectionProfile | undefined {
+    const profile: ConnectionProfile | undefined = this.get(id);
+    if (profile === undefined) {
+      return undefined;
+    }
+    profile.password = CredentialStore.readPassword(id);
+    profile.privateKeyPassphrase = CredentialStore.readPrivateKeyPassphrase(id);
+    return profile;
+  }
+
   save(profile: ConnectionProfile): void {
     profile.modifiedAt = new Date().getTime();
+    if (profile.password.length > 0) {
+      CredentialStore.savePassword(profile.id, profile.password);
+    }
+    if (profile.privateKeyPassphrase.length > 0) {
+      CredentialStore.savePrivateKeyPassphrase(profile.id, profile.privateKeyPassphrase);
+    }
+    const sanitized: ConnectionProfile = cloneProfile(profile);
+    sanitized.password = '';
+    sanitized.privateKeyPassphrase = '';
     const index: number = this.profiles.findIndex((item: ConnectionProfile) => item.id === profile.id);
     if (index >= 0) {
-      this.profiles[index] = cloneProfile(profile);
+      this.profiles[index] = sanitized;
     } else {
-      this.profiles.push(cloneProfile(profile));
+      this.profiles.push(sanitized);
     }
-    this.persistProfile(profile);
+    this.persistProfile(sanitized);
     this.notifyProfilesChanged();
   }
 
@@ -192,6 +212,7 @@ class MemoryProfileRepository {
   remove(id: string): void {
     this.profiles = this.profiles.filter((item: ConnectionProfile) => item.id !== id);
     this.deleteProfile(id);
+    CredentialStore.removeProfile(id);
     this.notifyProfilesChanged();
   }
 
@@ -268,7 +289,6 @@ class MemoryProfileRepository {
       item.password = '';
       item.privateKeyPassphrase = '';
     });
-    this.persistProfiles();
   }
 
   importConnections(groups: ConnectionGroup[], profiles: ConnectionProfile[], sourceLabel: string): ConnectionImportResult {

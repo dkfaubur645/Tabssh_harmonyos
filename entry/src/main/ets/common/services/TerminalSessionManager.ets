@@ -158,7 +158,7 @@ class TerminalSessionManagerImpl {
   async reconnectTab(tabId: string): Promise<TerminalTab | undefined> {
     const tab: TerminalTab | undefined = this.getTab(tabId);
     if (tab === undefined || tab.reconnecting) return tab;
-    const profile: ConnectionProfile | undefined = ProfileRepository.get(tab.profileId);
+    const profile: ConnectionProfile | undefined = ProfileRepository.getWithCredentials(tab.profileId);
     if (profile === undefined) {
       tab.statusCode = 1005;
       tab.statusMessage = '重连配置已不存在';

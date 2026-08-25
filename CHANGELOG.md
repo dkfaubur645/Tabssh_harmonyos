@@ -6,6 +6,14 @@ This project aims to follow a simple, human-readable changelog format and semant
 
 ## Unreleased
 
+- 使用 HarmonyOS Asset Store 按连接加密保存 SSH 密码与私钥口令；RDB、日志和导出继续保持脱敏，连接/重连时按需读取，删除连接时同步清理凭据。
+- 关于页新增可持久化的“调试时屏幕常亮”开关，仅作用于应用窗口。
+- 设置页移除独立“关于”入口，将版本、Native Core、开发状态和调试常亮直接展开在原关于容器中；调试常亮默认开启。
+- 终端显示容器改为直接承接软键盘输入，移除可见输入框与发送按钮；扩展键盘改为主题匹配的透明线框文字键，并通过不抢焦点与串行输入队列保持连续输入。
+- 监控页直接读取连接页的已保存 SSH profiles，复用安全凭据与 HostKey 流程并可点击直连，不再维护隔离的监控设备来源。
+- 终端顶部与扩展键盘区域改为透明覆盖风格，状态栏下方保持终端底色；点击终端显式请求系统 IME，使用 RESIZE 模式让扩展键盘随系统键盘上移，并压缩终端行距。
+- 监控设备点击改为独立 SSH 认证探测，不打开交互 PTY；卡片显示检测中、SSH 在线、认证失败或 HostKey 待确认状态，检测后立即释放会话。
+
 ### Added
 
 - Added four-artifact CI build flow for HarmonyOS/OpenHarmony named packages across `arm64-v8a` and `x86_64`.
@@ -76,3 +84,8 @@ This project aims to follow a simple, human-readable changelog format and semant
 - UI structure for connection management, terminal placeholder, SFTP placeholder, settings, and about pages.
 - Native N-API bridge structure.
 - Explicit Mock native fallback when real SSH third-party libraries are absent.
+# 2026-08-25 监控与输入
+
+- 新增原生 SSH exec 命令通道，监控不再借用交互式终端。
+- 监控页共享保存的设备与安全凭据，采集在线状态、CPU、内存、磁盘、网络速率和运行时间。
+- 终端透明输入目标扩展为整个终端画面，修复点击画面无法唤起系统键盘的问题。

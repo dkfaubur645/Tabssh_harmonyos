@@ -11,6 +11,7 @@ import {
   THEME_LIGHT
 } from '../common/AppSettings';
 import { I18n } from '../common/I18n';
+import { OptionLayout } from '../common/OptionLayout';
 
 @Entry
 @Component
@@ -122,16 +123,16 @@ struct SettingsPage {
   IconBox(icon: Resource, color: string) {
     Row() {
       Image(icon)
-        .width(21)
-        .height(21)
+        .width(OptionLayout.ICON_SIZE)
+        .height(OptionLayout.ICON_SIZE)
         .colorFilter(createIconColorFilter('#FFFFFF'))
     }
-    .width(36)
-    .height(36)
+    .width(OptionLayout.ICON_BOX_SIZE)
+    .height(OptionLayout.ICON_BOX_SIZE)
     .justifyContent(FlexAlign.Center)
     .backgroundColor(color)
-    .borderRadius(10)
-    .margin({ right: 12 })
+    .borderRadius(OptionLayout.ICON_RADIUS)
+    .margin({ right: OptionLayout.ICON_GAP })
   }
 
   @Builder
@@ -172,10 +173,10 @@ struct SettingsPage {
         }
       }
       .width('100%')
-      .height(64)
-      .padding({ left: 14, right: 12 })
+      .height(OptionLayout.SEGMENT_ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: 12 })
       if (showDivider) {
-        Divider().color(this.lineColor()).margin({ left: 62 })
+        Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
       }
     }
   }
@@ -205,10 +206,10 @@ struct SettingsPage {
         }
       }
       .width('100%')
-      .height(64)
-      .padding({ left: 14, right: 12 })
+      .height(OptionLayout.SEGMENT_ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: 12 })
       if (showDivider) {
-        Divider().color(this.lineColor()).margin({ left: 62 })
+        Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
       }
     }
   }
@@ -239,11 +240,11 @@ struct SettingsPage {
           .colorFilter(createIconColorFilter(AppTheme.textMuted(this.themeMode)))
       }
       .width('100%')
-      .height(58)
-      .padding({ left: 14, right: 14 })
+      .height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.HORIZONTAL_PADDING })
       .onClick(action)
       if (showDivider) {
-        Divider().color(this.lineColor()).margin({ left: 62 })
+        Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
       }
     }
   }
@@ -271,10 +272,10 @@ struct SettingsPage {
           .onChange(action)
       }
       .width('100%')
-      .height(58)
-      .padding({ left: 14, right: 10 })
+      .height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.TOGGLE_RIGHT_PADDING })
       if (showDivider) {
-        Divider().color(this.lineColor()).margin({ left: 62 })
+        Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
       }
     }
   }
@@ -328,6 +329,23 @@ struct SettingsPage {
           .width('92%')
           .backgroundColor(this.cardBg())
           .borderRadius(18)
+          .clip(true)
+
+          this.SectionTitle(this.t('mine.terminal'))
+          Column() {
+            this.ValueRow($rawfile('settings_display.svg'), this.t('terminalSettings.font'), 'Monospace', '#0A84FF',
+              () => this.toast(this.t('terminalSettings.fontPickerPending')))
+            this.ValueRow($rawfile('settings_palette.svg'), this.t('terminalSettings.theme'),
+              this.t('terminalSettings.dark'), '#6554D9', () => this.toast(this.t('terminalSettings.currentTheme')))
+            this.ValueRow($rawfile('settings_tune.svg'), this.t('terminalSettings.fontSize'),
+              this.t('settings.fontMedium'), '#20B8E6', () => this.toast(this.t('settings.fontMedium')))
+            this.ValueRow($rawfile('settings_terminal.svg'), this.t('terminalSettings.keyboard'),
+              this.t('terminalSettings.keyboardValue'), '#FF9F0A',
+              () => this.toast(this.t('terminalSettings.keyboardEnabled')), false)
+          }
+          .width(OptionLayout.CARD_WIDTH)
+          .backgroundColor(this.cardBg())
+          .borderRadius(OptionLayout.CARD_RADIUS)
           .clip(true)
           .margin({ bottom: 24 })
         }

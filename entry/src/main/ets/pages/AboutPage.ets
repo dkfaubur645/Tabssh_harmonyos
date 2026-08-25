@@ -1,7 +1,9 @@
 import router from '@ohos.router';
+import common from '@ohos.app.ability.common';
+import window from '@ohos.window';
 import { NativeSshCore } from '../common/native/NativeSshCore';
 import { createIconColorFilter } from '../common/IconUtils';
-import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
+import { AppSettingsRepository, DEBUG_KEEP_SCREEN_ON_KEY, LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
 import { APP_VERSION_CODE, APP_VERSION_NAME, BUILD_TIME } from '../common/BuildInfo';
@@ -14,6 +16,7 @@ struct AboutPage {
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
   @StorageLink('appLanguage') language: string = LANG_ZH;
+  @StorageLink(DEBUG_KEEP_SCREEN_ON_KEY) debugKeepScreenOn: boolean = false;
 
   aboutToAppear(): void {
     this.nativeVersion = NativeSshCore.version();
@@ -37,6 +40,15 @@ struct AboutPage {
 
   private textSecond(): string {
     return AppTheme.textSecond(this.themeMode);
+  }
+
+  private setDebugKeepScreenOn(enabled: boolean): void {
+    this.debugKeepScreenOn = enabled;
+    AppSettingsRepository.setDebugKeepScreenOn(enabled);
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    window.getLastWindow(context).then((mainWindow: window.Window) => {
+      mainWindow.setWindowKeepScreenOn(enabled).catch(() => {});
+    }).catch(() => {});
   }
 
   @Builder
@@ -74,6 +86,16 @@ struct AboutPage {
         this.InfoRow(this.t('about.nativeCore'), this.nativeVersion)
       }
       .width('92%').padding(20).backgroundColor(this.cardBg()).borderRadius(18).margin({ top: 12 })
+
+      Row() {
+        Column({ space: 4 }) {
+          Text(this.t('about.keepScreenOn')).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+          Text(this.t('about.keepScreenOnHint')).fontSize(13).fontColor(this.textSecond())
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.debugKeepScreenOn })
+          .onChange((enabled: boolean) => this.setDebugKeepScreenOn(enabled))
+      }
+      .width('92%').padding(18).backgroundColor(this.cardBg()).borderRadius(18).margin({ top: 12 })
 
       Column({ space: 10 }) {
         Text(this.t('about.goalTitle')).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).width('100%')

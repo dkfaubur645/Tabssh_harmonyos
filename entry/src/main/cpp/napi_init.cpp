@@ -35,6 +35,7 @@ napi_value MakeString(napi_env env, const std::string& value)
 enum class AsyncOperation {
     CONNECT,
     OPEN_SHELL,
+    EXEC_COMMAND,
     WRITE,
     READ,
     RESIZE,
@@ -77,6 +78,9 @@ void ExecuteAsync(napi_env, void* rawContext)
                 break;
             case AsyncOperation::OPEN_SHELL:
                 context->result = opentabssh::OpenShell(context->first);
+                break;
+            case AsyncOperation::EXEC_COMMAND:
+                context->result = opentabssh::ToJson(opentabssh::ExecCommand(context->first, context->second));
                 break;
             case AsyncOperation::WRITE:
                 context->result = opentabssh::ToJson(opentabssh::Write(context->first, context->second));
@@ -230,6 +234,16 @@ napi_value ConfirmHostKey(napi_env env, napi_callback_info info)
     std::string sessionId = argc > 0 ? GetStringArg(env, args[0]) : "";
     std::string fingerprint = argc > 1 ? GetStringArg(env, args[1]) : "";
     return MakeString(env, opentabssh::ToJson(opentabssh::ConfirmHostKey(sessionId, fingerprint)));
+}
+
+napi_value ExecCommand(napi_env env, napi_callback_info info)
+{
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    std::string sessionId = argc > 0 ? GetStringArg(env, args[0]) : "";
+    std::string command = argc > 1 ? GetStringArg(env, args[1]) : "";
+    return QueueAsync(env, AsyncOperation::EXEC_COMMAND, std::move(sessionId), std::move(command));
 }
 
 napi_value Write(napi_env env, napi_callback_info info)
@@ -411,6 +425,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"connect", nullptr, Connect, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"confirmHostKey", nullptr, ConfirmHostKey, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"openShell", nullptr, OpenShell, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"execCommand", nullptr, ExecCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"write", nullptr, Write, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, Read, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"resize", nullptr, Resize, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -4,6 +4,7 @@ declare namespace nativeSsh {
   function connect(sessionId: string): Promise<string>;
   function confirmHostKey(sessionId: string, fingerprint: string): string;
   function openShell(sessionId: string): Promise<string>;
+  function execCommand(sessionId: string, command: string): Promise<string>;
   function write(channelId: string, data: string): Promise<string>;
   function read(channelId: string): Promise<string>;
   function resize(channelId: string, cols: number, rows: number): Promise<string>;

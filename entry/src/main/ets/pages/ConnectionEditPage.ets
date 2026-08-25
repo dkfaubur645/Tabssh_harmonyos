@@ -56,7 +56,7 @@ struct ConnectionEditPage {
     this.groups = ProfileRepository.listGroups();
     const params = router.getParams() as Record<string, string>;
     if (params !== undefined && params['profileId'] !== undefined) {
-      const found = ProfileRepository.get(params['profileId']);
+      const found = ProfileRepository.getWithCredentials(params['profileId']);
       if (found !== undefined) {
         this.profile = found;
         this.isEditing = true;
@@ -81,8 +81,12 @@ struct ConnectionEditPage {
       promptAction.showToast({ message: this.t('edit.keyRequired'), duration: 2200 });
       return;
     }
-    ProfileRepository.save(this.profile);
-    router.back();
+    try {
+      ProfileRepository.save(this.profile);
+      router.back();
+    } catch (error) {
+      promptAction.showToast({ message: this.t('edit.credentialSaveFailed'), duration: 2600 });
+    }
   }
 
   async importPrivateKey(): Promise<void> {

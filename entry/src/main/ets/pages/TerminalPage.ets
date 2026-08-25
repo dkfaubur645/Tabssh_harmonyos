@@ -7,6 +7,8 @@ import { createIconColorFilter } from '../common/IconUtils';
 import { NativeSshCore } from '../common/native/NativeSshCore';
 import { TerminalEmulator, TerminalRenderLine, TerminalRenderRun } from '../common/terminal/TerminalEmulator';
 import connection from '@ohos.net.connection';
+import inputMethod from '@ohos.inputMethod';
+import { KeyboardAvoidMode } from '@ohos.arkui.UIContext';
 import { BusinessError } from '@ohos.base';
 import { LANG_EN, LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
@@ -23,6 +25,7 @@ struct TerminalPage {
   @State status: string = '';
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
+  @StorageLink('avoidKeyboardHeight') avoidKeyboardHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
   @StorageLink('appLanguage') language: string = LANG_ZH;
   private activeProfile: ConnectionProfile | undefined = undefined;
@@ -30,7 +33,8 @@ struct TerminalPage {
   private consumedLength: number = 0;
   private pollTimer: number = -1;
   private pollInFlight: boolean = false;
-  private writeInFlight: boolean = false;
+  private pendingInput: string = '';
+  private inputInFlight: boolean = false;
   private responseInFlight: boolean = false;
   private pendingResponses: string = '';
   private resizeInFlight: boolean = false;
@@ -43,6 +47,12 @@ struct TerminalPage {
   private networkAvailable: boolean = true;
   private networkObserver: connection.NetConnection | undefined = undefined;
   private networkPollTimer: number = -1;
+  private terminalScroller: Scroller = new Scroller();
+  private terminalTouching: boolean = false;
+  private imeWakeGeneration: number = 0;
+  private terminalTouchStartX: number = 0;
+  private terminalTouchStartY: number = 0;
+  private terminalTouchMoved: boolean = false;
 
   private t(key: string): string {
     return I18n.t(this.language, key);
@@ -53,15 +63,28 @@ struct TerminalPage {
   }
 
   private headerBg(): string {
-    return AppTheme.isDark(this.themeMode) ? '#111827' : '#FFFFFF';
+    return '#00000000';
   }
 
   private shellBg(): string {
-    return AppTheme.isDark(this.themeMode) ? '#020617' : '#07111F';
+    return AppTheme.isDark(this.themeMode) ? '#000000' : '#FFFFFF';
   }
 
   private controlBg(): string {
-    return AppTheme.isDark(this.themeMode) ? '#111827' : '#162033';
+    return AppTheme.isDark(this.themeMode) ? '#111827' : '#F8FAFC';
+  }
+
+  private terminalForeground(color: string): string {
+    if (AppTheme.isDark(this.themeMode)) return color;
+    if (color === '#D1FAE5' || color === '#FFFFFF' || color === '#E5E5E5' || color === '#F5F543') {
+      return '#111827';
+    }
+    return color;
+  }
+
+  private scrollToLatest(force: boolean = false): void {
+    if (this.terminalTouching && !force) return;
+    setTimeout((): void => this.terminalScroller.scrollEdge(Edge.Bottom), 0);
   }
 
   private displayTitle(): string {
@@ -79,6 +102,7 @@ struct TerminalPage {
   }
 
   aboutToAppear(): void {
+    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     if (this.status.length === 0) {
       this.status = this.t('terminal.notConnected');
     }
@@ -94,7 +118,7 @@ struct TerminalPage {
     const params = router.getParams() as Record<string, string>;
     let profile: ConnectionProfile | undefined = undefined;
     if (params !== undefined && params['profileId'] !== undefined) {
-      profile = ProfileRepository.get(params['profileId']);
+      profile = ProfileRepository.getWithCredentials(params['profileId']);
     }
     if (profile === undefined) {
       const list: ConnectionProfile[] = ProfileRepository.list();
@@ -144,6 +168,7 @@ struct TerminalPage {
       this.consumedLength = tab.buffer.length;
       this.terminalText = this.emulator.render();
       this.terminalLines = this.emulator.renderLines();
+      this.scrollToLatest();
       const terminalTitle: string = this.emulator.getTitle();
       this.title = terminalTitle.length > 0 ? terminalTitle : tab.title;
       const responses: string = this.emulator.drainResponses();
@@ -382,9 +407,11 @@ struct TerminalPage {
       if (updated !== undefined) {
         this.updateFromTab(updated);
         if (updated.connected) {
-          const profile: ConnectionProfile | undefined = ProfileRepository.get(updated.profileId);
+          const profile: ConnectionProfile | undefined = ProfileRepository.getWithCredentials(updated.profileId);
           if (profile !== undefined) {
             profile.hostKeyFingerprint = acceptedFingerprint;
+            profile.hostKeyAlgorithm = tab.hostKeyAlgorithm;
+            profile.hostKeyTrustedAt = Date.now();
             ProfileRepository.save(profile);
           }
         }
@@ -395,33 +422,33 @@ struct TerminalPage {
   }
 
   async sendCommand(): Promise<void> {
-    if (this.command.trim().length === 0 || this.writeInFlight) {
-      return;
-    }
-    const command: string = this.command;
-    const requestedTabId: string = this.tabId;
+    this.queueTerminalInput('\r');
     this.command = '';
-    this.writeInFlight = true;
-    try {
-      const updated: TerminalTab | undefined = this.emulator.isBracketedPasteEnabled() ?
-        await TerminalSessionManager.writeRaw(requestedTabId, '\u001b[200~' + command + '\u001b[201~\r') :
-        await TerminalSessionManager.write(requestedTabId, command);
-      if (updated !== undefined && this.tabId === requestedTabId) {
-        this.updateFromTab(updated);
-      }
-    } catch (error) {
-      this.status = this.t('terminal.writeError');
-    } finally {
-      this.writeInFlight = false;
-    }
   }
 
-  async sendControl(sequence: string): Promise<void> {
-    if (this.writeInFlight) {
-      return;
+  private onTerminalInputChanged(value: string): void {
+    if (value.length > this.command.length) {
+      this.queueTerminalInput(value.substring(this.command.length));
+    } else if (value.length < this.command.length) {
+      let deletes: string = '';
+      for (let index: number = value.length; index < this.command.length; index++) deletes += '\u007f';
+      this.queueTerminalInput(deletes);
     }
+    this.command = value;
+  }
+
+  private queueTerminalInput(sequence: string): void {
+    if (sequence.length === 0 || this.tabId.length === 0) return;
+    this.pendingInput += sequence;
+    this.drainTerminalInput();
+  }
+
+  private async drainTerminalInput(): Promise<void> {
+    if (this.inputInFlight || this.pendingInput.length === 0) return;
     const requestedTabId: string = this.tabId;
-    this.writeInFlight = true;
+    const sequence: string = this.pendingInput;
+    this.pendingInput = '';
+    this.inputInFlight = true;
     try {
       const updated: TerminalTab | undefined = await TerminalSessionManager.writeRaw(requestedTabId, sequence);
       if (updated !== undefined && this.tabId === requestedTabId) {
@@ -430,8 +457,13 @@ struct TerminalPage {
     } catch (error) {
       this.status = this.t('terminal.controlError');
     } finally {
-      this.writeInFlight = false;
+      this.inputInFlight = false;
+      if (this.pendingInput.length > 0) this.drainTerminalInput();
     }
+  }
+
+  async sendControl(sequence: string): Promise<void> {
+    this.queueTerminalInput(sequence);
   }
 
   private async flushEmulatorResponses(): Promise<void> {
@@ -456,10 +488,57 @@ struct TerminalPage {
     this.sendControl(prefix + key);
   }
 
+  private focusTerminalInput(): void {
+    const generation: number = ++this.imeWakeGeneration;
+    try {
+      const focusController = this.getUIContext().getFocusController();
+      if (this.avoidKeyboardHeight > 0) {
+        focusController.requestFocus('terminal-ime-input');
+        return;
+      }
+      focusController.clearFocus();
+      setTimeout((): void => {
+        if (generation !== this.imeWakeGeneration) return;
+        try {
+          focusController.requestFocus('terminal-ime-input');
+          setTimeout((): void => {
+            if (generation !== this.imeWakeGeneration) return;
+            const controller = inputMethod.getController();
+            controller.showTextInput().catch(() => {});
+            setTimeout((): void => {
+              if (generation !== this.imeWakeGeneration) return;
+              controller.showTextInput().catch(() => {});
+            }, 120);
+          }, 40);
+        } catch (error) {
+        }
+      }, 20);
+    } catch (error) {
+    }
+  }
+
+  @Builder
+  TerminalKey(label: string, action: () => void) {
+    Button(label)
+      .height(36)
+      .padding({ left: 13, right: 13 })
+      .fontSize(13)
+      .fontColor(this.textPrimary())
+      .backgroundColor(Color.Transparent)
+      .border({ width: 1, color: this.lineColor() })
+      .borderRadius(8)
+      .focusable(false)
+      .onClick(action)
+  }
+
+  private lineColor(): string {
+    return AppTheme.isDark(this.themeMode) ? '#64748B' : '#7C8CA3';
+  }
+
   private updateTerminalSize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
-    const columns: number = Math.max(20, Math.min(300, Math.floor(width / 8.4)));
-    const rows: number = Math.max(5, Math.min(120, Math.floor(height / 19.6)));
+    const columns: number = Math.max(20, Math.min(300, Math.floor(width / 6.9)));
+    const rows: number = Math.max(5, Math.min(120, Math.floor(height / 14.5)));
     if (columns === this.pendingColumns && rows === this.pendingRows) return;
     this.pendingColumns = columns;
     this.pendingRows = rows;
@@ -499,22 +578,23 @@ struct TerminalPage {
     if (this.terminalLines.length === 0) {
       Text(this.terminalText)
         .fontFamily('monospace')
-        .fontSize(14)
-        .fontColor('#D1FAE5')
+        .fontSize(12)
+        .lineHeight(14)
+        .letterSpacing(-0.35)
+        .fontColor(AppTheme.isDark(this.themeMode) ? '#D1FAE5' : '#111827')
         .copyOption(CopyOptions.LocalDevice)
     } else {
       Text() {
         ForEach(this.terminalLines, (line: TerminalRenderLine, lineIndex: number) => {
           ForEach(line.runs, (run: TerminalRenderRun) => {
             Span(run.text)
-              .fontColor(run.foreground)
+              .fontColor(this.terminalForeground(run.foreground))
               .fontWeight(run.bold ? FontWeight.Bold : FontWeight.Normal)
               .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
               .decoration({
                 type: run.underline ? TextDecorationType.Underline :
                   (run.strikeThrough ? TextDecorationType.LineThrough : TextDecorationType.None)
               })
-              .textBackgroundStyle({ color: run.background })
               .opacity(run.dim ? 0.68 : 1.0)
           })
           if (lineIndex < this.terminalLines.length - 1) {
@@ -523,7 +603,9 @@ struct TerminalPage {
         })
       }
       .fontFamily('monospace')
-      .fontSize(14)
+      .fontSize(12)
+      .lineHeight(14)
+      .letterSpacing(-0.35)
       .copyOption(CopyOptions.LocalDevice)
     }
   }
@@ -539,7 +621,58 @@ struct TerminalPage {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        TextInput({ text: this.command })
+          .key('terminal-ime-input')
+          .width(2)
+          .height(2)
+          .opacity(0.01)
+          .position({ x: 4, y: 4 })
+          .backgroundColor(Color.Transparent)
+          .fontColor(Color.Transparent)
+          .caretColor(Color.Transparent)
+          .defaultFocus(true)
+          .focusable(true)
+          .enterKeyType(EnterKeyType.Send)
+          .onClick(() => this.focusTerminalInput())
+          .onChange((value: string) => this.onTerminalInputChanged(value))
+          .onSubmit((_enterKey: EnterKeyType, event: SubmitEvent) => {
+            event.keepEditableState();
+            this.sendCommand();
+          })
+
+        Scroll(this.terminalScroller) {
+          this.terminalOutput()
+        }
+        .width('100%')
+        .height('100%')
+        .padding(12)
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.terminalTouching = true;
+            this.terminalTouchMoved = false;
+            if (event.touches.length > 0) {
+              this.terminalTouchStartX = event.touches[0].x;
+              this.terminalTouchStartY = event.touches[0].y;
+            }
+          } else if (event.type === TouchType.Move && event.touches.length > 0) {
+            const deltaX: number = Math.abs(event.touches[0].x - this.terminalTouchStartX);
+            const deltaY: number = Math.abs(event.touches[0].y - this.terminalTouchStartY);
+            if (deltaX > 8 || deltaY > 8) this.terminalTouchMoved = true;
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.terminalTouching = false;
+            if (event.type === TouchType.Up && !this.terminalTouchMoved) this.focusTerminalInput();
+          }
+        })
+      }
+      .height('100%')
+      .width('100%')
+      .backgroundColor(this.shellBg())
+      .onAreaChange((_oldValue, newValue) => {
+        this.updateTerminalSize(Number(newValue.width), Number(newValue.height));
+      })
+
       Row() {
         Button(this.t('common.close')).onClick(() => this.closeAndBack())
         Column() {
@@ -562,70 +695,39 @@ struct TerminalPage {
         }
       }
       .width('100%')
-      .padding(12)
+      .padding({ left: 12, right: 12, bottom: 8, top: 8 })
+      .margin({ top: this.avoidStatusBarHeight })
       .backgroundColor(this.headerBg())
+      .align(Alignment.Top)
+      .zIndex(2)
 
       Scroll() {
-        this.terminalOutput()
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .padding(12)
-      .backgroundColor(this.shellBg())
-      .onAreaChange((_oldValue, newValue) => {
-        this.updateTerminalSize(Number(newValue.width), Number(newValue.height));
-      })
-
-      Scroll() {
-        Row() {
-          Button('Ctrl-C').onClick(() => this.sendControl('\u0003'))
-          Button('Ctrl-D').onClick(() => this.sendControl('\u0004')).margin({ left: 4 })
-          Button('Esc').onClick(() => this.sendControl('\u001b')).margin({ left: 4 })
-          Button('Tab').onClick(() => this.sendControl('\t')).margin({ left: 4 })
-          Button('Home').onClick(() => this.sendCursorKey('H')).margin({ left: 4 })
-          Button() {
-            Image($rawfile('ft_up.svg')).width(18).height(18).rotate({ angle: -90 })
-              .colorFilter(createIconColorFilter('#FFFFFF'))
-          }
-          .onClick(() => this.sendCursorKey('D')).margin({ left: 4 })
-          Button() {
-            Image($rawfile('ft_up.svg')).width(18).height(18).colorFilter(createIconColorFilter('#FFFFFF'))
-          }
-          .onClick(() => this.sendCursorKey('A')).margin({ left: 4 })
-          Button() {
-            Image($rawfile('ft_up.svg')).width(18).height(18).rotate({ angle: 180 })
-              .colorFilter(createIconColorFilter('#FFFFFF'))
-          }
-          .onClick(() => this.sendCursorKey('B')).margin({ left: 4 })
-          Button() {
-            Image($rawfile('ft_up.svg')).width(18).height(18).rotate({ angle: 90 })
-              .colorFilter(createIconColorFilter('#FFFFFF'))
-          }
-          .onClick(() => this.sendCursorKey('C')).margin({ left: 4 })
-          Button('End').onClick(() => this.sendCursorKey('F')).margin({ left: 4 })
+        Row({ space: 6 }) {
+          this.TerminalKey('Ctrl-C', () => this.sendControl('\u0003'))
+          this.TerminalKey('Ctrl-D', () => this.sendControl('\u0004'))
+          this.TerminalKey('Esc', () => this.sendControl('\u001b'))
+          this.TerminalKey('Tab', () => this.sendControl('\t'))
+          this.TerminalKey('Home', () => this.sendCursorKey('H'))
+          this.TerminalKey('←', () => this.sendCursorKey('D'))
+          this.TerminalKey('↑', () => this.sendCursorKey('A'))
+          this.TerminalKey('↓', () => this.sendCursorKey('B'))
+          this.TerminalKey('→', () => this.sendCursorKey('C'))
+          this.TerminalKey('End', () => this.sendCursorKey('F'))
         }
-        .padding({ left: 10, right: 10, top: 6 })
+        .padding({ left: 10, right: 10, top: 7, bottom: 7 })
       }
       .width('100%')
+      .height(54)
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
-      .backgroundColor(this.controlBg())
-
-      Row() {
-        TextInput({ text: this.command, placeholder: this.t('terminal.inputPlaceholder') })
-          .layoutWeight(1)
-          .onChange((value: string) => this.command = value)
-          .onSubmit(() => this.sendCommand())
-        Button(this.t('common.send'))
-          .margin({ left: 8 })
-          .onClick(() => this.sendCommand())
-      }
-      .padding(10)
-      .backgroundColor(this.controlBg())
+      .backgroundColor(Color.Transparent)
+      .padding({ bottom: 4 })
+      .align(Alignment.Bottom)
+      .zIndex(2)
     }
     .height('100%')
     .width('100%')
-    .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
+    .padding({ bottom: this.avoidNavigationBarHeight })
     .backgroundColor(this.shellBg())
   }
 }

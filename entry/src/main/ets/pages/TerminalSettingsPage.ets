@@ -4,6 +4,7 @@ import { createIconColorFilter } from '../common/IconUtils';
 import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
+import { OptionLayout } from '../common/OptionLayout';
 
 @Entry
 @Component
@@ -52,16 +53,20 @@ struct TerminalSettingsPage {
     Column() {
       Row() {
         Row() {
-          Image(icon).width(21).height(21).colorFilter(createIconColorFilter('#FFFFFF'))
+          Image(icon).width(OptionLayout.ICON_SIZE).height(OptionLayout.ICON_SIZE)
+            .colorFilter(createIconColorFilter('#FFFFFF'))
         }
-          .width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(color).borderRadius(10).margin({ right: 12 })
-        Text(title).fontSize(16).fontColor(this.textPrimary()).layoutWeight(1)
+          .width(OptionLayout.ICON_BOX_SIZE).height(OptionLayout.ICON_BOX_SIZE)
+          .justifyContent(FlexAlign.Center).backgroundColor(color).borderRadius(OptionLayout.ICON_RADIUS)
+          .margin({ right: OptionLayout.ICON_GAP })
+        Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.textPrimary()).layoutWeight(1)
         Text(value).fontSize(13).fontColor(this.textSecond()).margin({ right: 8 })
         Image($rawfile('ft_up.svg')).width(18).height(18).rotate({ angle: 90 })
           .colorFilter(createIconColorFilter('#94A3B8'))
       }
-      .width('100%').height(54).padding({ left: 14, right: 14 }).onClick(action)
-      if (showDivider) { Divider().color(this.lineColor()).margin({ left: 62 }) }
+      .width('100%').height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.HORIZONTAL_PADDING }).onClick(action)
+      if (showDivider) { Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START }) }
     }
   }
 
@@ -87,9 +92,9 @@ struct TerminalSettingsPage {
         this.OptionRow($rawfile('settings_terminal.svg'), this.t('terminalSettings.keyboard'), this.t('terminalSettings.keyboardValue'), '#FF9F0A',
           () => this.toast(this.t('terminalSettings.keyboardEnabled')), false)
       }
-      .width('92%')
+      .width(OptionLayout.CARD_WIDTH)
       .backgroundColor(this.cardBg())
-      .borderRadius(18)
+      .borderRadius(OptionLayout.CARD_RADIUS)
       .clip(true)
       .margin({ top: 10 })
 
