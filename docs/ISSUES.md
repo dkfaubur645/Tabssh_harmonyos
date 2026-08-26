@@ -94,13 +94,13 @@ read/write/resize/close/disconnect 现也已迁移到 async work，并在外部 
 
 ProIcons SVG 必须保持标准 XML 且不得含重复属性；浏览器可显示不代表 HarmonyOS 资源编译器一定接受。新增或替换图标必须从 ProIcons 官网或已登记提取记录获取，优先彩色配色资产，禁止自建 SVG。`scripts/audit_project.ps1` 已阻止旧自绘 `tab_*.svg` 和已知 Emoji/字符图标，完整映射见 `PROICONS_ICONS.md`。当前工具箱页复用既有已登记 ProIcons rawfile 资源，没有新增自绘 SVG；已使用中的 SVG 已通过 XML 解析，并随 2026-06-29 Mock/Real HAP 编译安装通过。逐页图标渲染仍需设备复查，尤其是深色主题下的色彩和对比度。
 
-## P1：终端渲染仍缺设备编译与性能证据
+## P1：终端渲染仍缺复杂 TUI 与长期性能证据
 
-终端样式渲染使用 ArkUI `Text`/`Span` 动态 runs；解析器内存测试不能替代 ArkUI DSL 编译和设备性能测试。恢复 `99_Temp` 写权限后要先构建，再以长彩色输出、CJK/Emoji、vim/tmux/htop/nano、备用屏进退、复制和窗口 resize 回归；若单个 `Text` 的 2,000 行样式 runs 出现卡顿，应改为可视区域虚拟化，而不是缩短历史后声称兼容。
+终端样式渲染使用 ArkUI `Text`/`Span` 动态 runs。2026-08-26 已在 arm64 USB 真机验证真实 SSH、持续输出、整区点击唤起 IME、关闭后再次唤起、系统键盘/扩展键盘避让、手动滚动与新输出恢复回底，并修复键盘改变 PTY rows 产生大段空白、重复唤起闪动、文字背景块和字符间距过宽。仍需以长彩色输出、CJK/Emoji、vim/tmux/htop/nano、备用屏进退、复制和窗口 resize 做长期回归；若单个 `Text` 的 2,000 行样式 runs 出现卡顿，应改为可视区域虚拟化。复用参数和故障处理见 `TERMINAL_UI_BASELINE.md`。
 
-## P1：签名尚未配置
+## P1：发布签名不得提交
 
-当前基线产物是 unsigned HAP，已验证双 ABI 包内容但不能作为安装/发布证据。后续应为 `com.open.tabssh` 配置独立签名材料，存放在 `99_Temp` 的项目专属目录并保持 Git 忽略；不得复用或提交其他项目的签名口令。
+本机调试签名已可生成并安装 signed HAP，但 `build-profile.json5` 中 DevEco 自动写入的证书路径和加密口令属于机器私有配置，不得提交。公开仓库继续保留无签名配置；正式发布应由 CI secret 或仓库外专属材料注入并单独完成商店验收。
 
 用户曾通过 DevEco Studio 构建，但当前仓库配置没有可提交的签名项；这属于正确状态。首次提交扫描未发现证书、私钥或签名口令，未来也必须保持如此。
 

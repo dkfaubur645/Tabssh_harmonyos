@@ -48,6 +48,11 @@ interface SortChipItem {
   mode: string;
 }
 
+interface MonitorMenuButton {
+  text: string;
+  color: string;
+}
+
 @Entry
 @Component
 struct Index {
@@ -71,6 +76,12 @@ struct Index {
   @State monitoredProfileIds: string[] = [];
   @State monitorHistories: Record<string, string> = {};
   @State showMonitorPicker: boolean = false;
+  @State currentMonitorProfileId: string = '';
+  @State monitorRenderToken: number = 0;
+  @State currentMonitorDetailText: string = '';
+  @State currentMonitorHistoryText: string = '';
+  @State currentMonitorStatusText: string = '';
+  @State monitorLastUpdatedAt: number = 0;
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
@@ -81,6 +92,8 @@ struct Index {
   profileRefreshToken: number = 0;
 
   private readonly accentColor: string = '#0A84FF';
+  private monitorRefreshTimer: number = -1;
+  private monitorSessionIds: Record<string, string> = {};
 
   private onlineMonitorCount(): number {
     let count: number = 0;
@@ -95,9 +108,15 @@ struct Index {
     Object.keys(this.monitorDetails).forEach((key: string) => next[key] = this.monitorDetails[key]);
     next[profileId] = detail;
     this.monitorDetails = next;
+    if (profileId === this.currentMonitorProfileId) {
+      this.currentMonitorDetailText = detail;
+      this.monitorLastUpdatedAt = Date.now();
+    }
+    this.monitorRenderToken++;
   }
 
   private monitorDetail(profileId: string): string {
+    if (profileId === this.currentMonitorProfileId) return this.currentMonitorDetailText;
     const detail: string | undefined = this.monitorDetails[profileId];
     return detail === undefined ? '' : detail;
   }
@@ -112,12 +131,107 @@ struct Index {
     return this.profiles.filter((profile: ConnectionProfile) => this.monitoredProfileIds.indexOf(profile.id) >= 0);
   }
 
+  private currentMonitorProfile(): ConnectionProfile | undefined {
+    return this.profiles.find((profile: ConnectionProfile) => profile.id === this.currentMonitorProfileId);
+  }
+
+  private monitorProfilesByRecent(): ConnectionProfile[] {
+    return this.profiles.slice().sort((left: ConnectionProfile, right: ConnectionProfile) => {
+      return this.recentActivityAt(right) - this.recentActivityAt(left) ||
+        right.connectionCount - left.connectionCount || left.name.localeCompare(right.name);
+    });
+  }
+
+  private selectMonitorProfile(profileId: string): void {
+    this.currentMonitorProfileId = profileId;
+    const detail: string | undefined = this.monitorDetails[profileId];
+    const history: string | undefined = this.monitorHistories[profileId];
+    const status: string | undefined = this.monitorStatuses[profileId];
+    this.currentMonitorDetailText = detail === undefined ? '' : detail;
+    this.currentMonitorHistoryText = history === undefined ? '' : history;
+    this.currentMonitorStatusText = status === undefined ? '' : status;
+    this.showMonitorPicker = false;
+  }
+
+  private monitorMenuButton(profile: ConnectionProfile): MonitorMenuButton {
+    return {
+      text: (profile.id === this.currentMonitorProfileId ? '[Current] ' : '') + profile.name +
+        '  ' + profile.username + '@' + profile.host,
+      color: profile.id === this.currentMonitorProfileId ? this.accentColor : this.textPrimary()
+    };
+  }
+
+  private async showMonitorDeviceMenu(): Promise<void> {
+    if (this.profiles.length === 0) {
+      this.toast(this.t('monitor.empty'));
+      return;
+    }
+    try {
+      const buttons: [MonitorMenuButton, MonitorMenuButton?, MonitorMenuButton?, MonitorMenuButton?,
+        MonitorMenuButton?, MonitorMenuButton?] = [this.monitorMenuButton(this.profiles[0])];
+      if (this.profiles.length > 1) buttons[1] = this.monitorMenuButton(this.profiles[1]);
+      if (this.profiles.length > 2) buttons[2] = this.monitorMenuButton(this.profiles[2]);
+      if (this.profiles.length > 3) buttons[3] = this.monitorMenuButton(this.profiles[3]);
+      if (this.profiles.length > 4) buttons[4] = this.monitorMenuButton(this.profiles[4]);
+      if (this.profiles.length > 5) buttons[5] = this.monitorMenuButton(this.profiles[5]);
+      const result = await this.getUIContext().getPromptAction().showActionMenu({
+        title: this.t('monitor.savedDevices'),
+        buttons: buttons
+      });
+      if (result.index >= 0 && result.index < this.profiles.length) {
+        this.selectMonitorProfile(this.profiles[result.index].id);
+      }
+    } catch (error) {
+    }
+  }
+
+  private startMonitorRefresh(): void {
+    if (this.monitorRefreshTimer >= 0) return;
+    this.monitorRefreshTimer = setInterval((): void => {
+      if (this.activeTab !== 2) return;
+      const profile: ConnectionProfile | undefined = this.currentMonitorProfile();
+      if (profile !== undefined && this.monitorSessionIds[profile.id] !== undefined &&
+        this.monitorSessionIds[profile.id].length > 0) {
+        this.checkSshMonitor(profile.id);
+      }
+    }, 1500);
+  }
+
+  private stopMonitorRefresh(): void {
+    if (this.monitorRefreshTimer < 0) return;
+    clearInterval(this.monitorRefreshTimer);
+    this.monitorRefreshTimer = -1;
+  }
+
+  private isMonitorConnected(profileId: string): boolean {
+    const sessionId: string | undefined = this.monitorSessionIds[profileId];
+    return sessionId !== undefined && sessionId.length > 0;
+  }
+
+  private async disconnectMonitor(profileId: string): Promise<void> {
+    const sessionId: string | undefined = this.monitorSessionIds[profileId];
+    if (sessionId === undefined || sessionId.length === 0) return;
+    this.monitorSessionIds[profileId] = '';
+    try {
+      await NativeSshCore.disconnect(sessionId);
+    } catch (error) {
+    }
+    this.setMonitorStatus(profileId, this.t('monitor.notChecked'));
+  }
+
+  private toggleMonitorConnection(profileId: string): void {
+    if (this.isMonitorConnected(profileId)) {
+      this.disconnectMonitor(profileId);
+    } else {
+      this.checkSshMonitor(profileId);
+    }
+  }
+
   private addMonitorProfile(profileId: string): void {
     if (this.monitoredProfileIds.indexOf(profileId) < 0) {
       this.monitoredProfileIds = this.monitoredProfileIds.concat([profileId]);
     }
-    this.showMonitorPicker = false;
-    this.checkSshMonitor(profileId);
+    this.selectMonitorProfile(profileId);
   }
 
   private removeMonitorProfile(profileId: string): void {
@@ -134,10 +248,16 @@ struct Index {
     Object.keys(this.monitorHistories).forEach((key: string) => next[key] = this.monitorHistories[key]);
     next[profileId] = samples.join(';');
     this.monitorHistories = next;
+    if (profileId === this.currentMonitorProfileId) {
+      this.currentMonitorHistoryText = next[profileId];
+      this.monitorLastUpdatedAt = Date.now();
+    }
+    this.monitorRenderToken++;
   }
 
   private monitorSeries(profileId: string, index: number): number[] {
-    const raw: string | undefined = this.monitorHistories[profileId];
+    const raw: string | undefined = profileId === this.currentMonitorProfileId ?
+      this.currentMonitorHistoryText : this.monitorHistories[profileId];
     if (raw === undefined || raw.length === 0) return [];
     return raw.split(';').map((sample: string) => {
       const values: string[] = sample.split('|');
@@ -151,18 +271,30 @@ struct Index {
     let maximum: number = percentScale ? 100 : 1;
     if (!percentScale) values.forEach((value: number) => maximum = Math.max(maximum, value));
     const step: number = values.length > 1 ? 286 / (values.length - 1) : 0;
-    return values.map((value: number, sampleIndex: number) => [sampleIndex * step, 50 - Math.min(50, value * 50 / maximum)]);
+    return values.map((value: number, sampleIndex: number) =>
+      [sampleIndex * step, 112 - Math.min(108, value * 108 / maximum)]);
+  }
+
+  private monitorNetworkScale(profileId: string, ratio: number): string {
+    const values: number[] = this.monitorSeries(profileId, 3).concat(this.monitorSeries(profileId, 4));
+    let maximum: number = 0;
+    values.forEach((value: number) => maximum = Math.max(maximum, value));
+    if (maximum <= 0) return ratio <= 0 ? '0' : '--';
+    const current: string = this.monitorMetric(profileId, 3);
+    const unit: string = current.replace(/[0-9.\-\s]/g, '');
+    const scaled: number = maximum * ratio;
+    return (scaled < 10 ? scaled.toFixed(1) : scaled.toFixed(0)) + (unit.length > 0 ? ' ' + unit : '');
   }
 
   private monitorCommand(): string {
-    return "read _ u1 n1 s1 i1 w1 q1 sq1 st1 _ < /proc/stat; " +
-      "t1=$((u1+n1+s1+i1+w1+q1+sq1+st1)); z1=$((i1+w1)); " +
+    return "c1=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8}' /proc/stat); " +
+      "z1=$(awk '/^cpu /{print $5+$6}' /proc/stat); " +
       "r1=$(awk -F'[: ]+' '/:/{r+=$3;t+=$11}END{print r}' /proc/net/dev); " +
       "x1=$(awk -F'[: ]+' '/:/{r+=$3;t+=$11}END{print t}' /proc/net/dev); sleep 1; " +
-      "read _ u2 n2 s2 i2 w2 q2 sq2 st2 _ < /proc/stat; " +
-      "t2=$((u2+n2+s2+i2+w2+q2+sq2+st2)); z2=$((i2+w2)); " +
-      "cpu=$((100*((t2-t1)-(z2-z1))/(t2-t1))); " +
-      "mem=$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}END{if(t>0)printf \"%.0f\",100*(t-a)/t;else print 0}' /proc/meminfo); " +
+      "c2=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8}' /proc/stat); " +
+      "z2=$(awk '/^cpu /{print $5+$6}' /proc/stat); " +
+      "cpu=$(awk -v c1=$c1 -v c2=$c2 -v z1=$z1 -v z2=$z2 'BEGIN{d=c2-c1;if(d>0)printf \"%.1f\",100*(d-(z2-z1))/d;else print 0}'); " +
+      "mem=$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}/MemFree:/{f=$2}/Buffers:/{b=$2}/^Cached:/{c=$2}END{if(a==0)a=f+b+c;if(t>0)printf \"%.1f\",100*(t-a)/t;else print 0}' /proc/meminfo); " +
       "disk=$(df -P / | awk 'NR==2{gsub(/%/,\"\",$5);print $5}'); " +
       "r2=$(awk -F'[: ]+' '/:/{r+=$3;t+=$11}END{print r}' /proc/net/dev); " +
       "x2=$(awk -F'[: ]+' '/:/{r+=$3;t+=$11}END{print t}' /proc/net/dev); " +
@@ -199,9 +331,12 @@ struct Index {
   }
 
   private monitorStatus(profile: ConnectionProfile): string {
+    if (profile.id === this.currentMonitorProfileId && this.currentMonitorStatusText.length > 0) {
+      return this.currentMonitorStatusText;
+    }
     const status: string | undefined = this.monitorStatuses[profile.id];
     if (status !== undefined && status.length > 0) return status;
-    return profile.lastErrorMessage.length > 0 ? this.t('monitor.lastFailed') : this.t('monitor.notChecked');
+    return this.t('monitor.notChecked');
   }
 
   private isMonitoring(profileId: string): boolean {
@@ -213,6 +348,8 @@ struct Index {
     Object.keys(this.monitorStatuses).forEach((key: string) => next[key] = this.monitorStatuses[key]);
     next[profileId] = status;
     this.monitorStatuses = next;
+    if (profileId === this.currentMonitorProfileId) this.currentMonitorStatusText = status;
+    this.monitorRenderToken++;
   }
 
   private async checkSshMonitor(profileId: string): Promise<void> {
@@ -220,30 +357,43 @@ struct Index {
     const profile: ConnectionProfile | undefined = ProfileRepository.getWithCredentials(profileId);
     if (profile === undefined) return;
     this.monitoringProfileIds = this.monitoringProfileIds.concat([profileId]);
-    this.setMonitorStatus(profileId, this.t('monitor.checking'));
-    const sessionId: string = NativeSshCore.createSession(profile);
+    const existingSessionId: string | undefined = this.monitorSessionIds[profileId];
+    const hasExistingSession: boolean = existingSessionId !== undefined && existingSessionId.length > 0;
+    const sessionId: string = hasExistingSession ? existingSessionId as string : NativeSshCore.createSession(profile);
+    let keepSession: boolean = hasExistingSession;
+    if (!hasExistingSession) this.setMonitorStatus(profileId, this.t('monitor.checking'));
     try {
-      const result: NativeJsonResult = await NativeSshCore.connect(sessionId);
-      if (result.ok) {
-        this.setMonitorStatus(profileId, this.t('monitor.sshOnline'));
-        const metrics: NativeJsonResult = await NativeSshCore.execCommand(sessionId, this.monitorCommand());
-        const detail: string = metrics.ok ? this.formatMonitorMetrics(metrics.data) : this.t('monitor.metricsUnavailable');
-        this.setMonitorDetail(profileId, detail);
-        if (metrics.ok) this.appendMonitorHistory(profileId, detail);
-      } else if (result.code === 1001 || result.code === 1002) {
-        this.setMonitorStatus(profileId, this.t('monitor.hostKeyRequired'));
-      } else if (result.code === 1003) {
-        this.setMonitorStatus(profileId, this.t('monitor.authFailed'));
-      } else {
-        this.setMonitorStatus(profileId, result.message);
+      if (!hasExistingSession) {
+        const result: NativeJsonResult = await NativeSshCore.connect(sessionId);
+        if (!result.ok) {
+          if (result.code === 1001 || result.code === 1002) {
+            this.setMonitorStatus(profileId, this.t('monitor.hostKeyRequired'));
+          } else if (result.code === 1003) {
+            this.setMonitorStatus(profileId, this.t('monitor.authFailed'));
+          } else {
+            this.setMonitorStatus(profileId, result.message);
+          }
+          return;
+        }
+        this.monitorSessionIds[profileId] = sessionId;
+        keepSession = true;
       }
+      this.setMonitorStatus(profileId, this.t('monitor.sshOnline'));
+      const metrics: NativeJsonResult = await NativeSshCore.execCommand(sessionId, this.monitorCommand());
+      const detail: string = metrics.ok ? this.formatMonitorMetrics(metrics.data) : this.t('monitor.metricsUnavailable');
+      this.setMonitorDetail(profileId, detail);
+      if (metrics.ok) this.appendMonitorHistory(profileId, detail);
     } catch (error) {
       this.setMonitorStatus(profileId, this.t('monitor.checkFailed'));
       this.setMonitorDetail(profileId, '');
+      this.monitorSessionIds[profileId] = '';
+      keepSession = false;
     } finally {
-      try {
-        await NativeSshCore.disconnect(sessionId);
-      } catch (error) {
+      if (!keepSession) {
+        try {
+          await NativeSshCore.disconnect(sessionId);
+        } catch (error) {
+        }
       }
       this.monitoringProfileIds = this.monitoringProfileIds.filter((id: string) => id !== profileId);
     }
@@ -290,10 +440,16 @@ struct Index {
   aboutToAppear(): void {
     this.reload();
     this.nativeVersion = NativeSshCore.version();
+    this.startMonitorRefresh();
   }
 
   onPageShow(): void {
     this.reload();
+    this.startMonitorRefresh();
+  }
+
+  aboutToDisappear(): void {
+    this.stopMonitorRefresh();
   }
 
   onProfileRefreshTokenChanged(): void {
@@ -323,6 +479,16 @@ struct Index {
     filter.favoriteOnly = this.favoriteOnly;
     filter.sortMode = this.sortMode;
     this.profiles = ProfileRepository.listFiltered(filter);
+    if (this.profiles.length === 0) {
+      this.currentMonitorProfileId = '';
+      this.currentMonitorDetailText = '';
+      this.currentMonitorHistoryText = '';
+      this.currentMonitorStatusText = '';
+    } else if (this.profiles.findIndex((profile: ConnectionProfile) =>
+      profile.id === this.currentMonitorProfileId) < 0) {
+      const recentProfiles: ConnectionProfile[] = this.monitorProfilesByRecent();
+      this.selectMonitorProfile(recentProfiles[0].id);
+    }
     this.pruneBulkSelection();
   }
 
@@ -683,6 +849,54 @@ struct Index {
   }
 
   @Builder
+  MonitorDevicePopup() {
+    Column() {
+      Row() {
+        Text(this.t('monitor.savedDevices')).fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor(this.textPrimary()).layoutWeight(1)
+        Text(this.profiles.length.toString()).fontSize(11).fontColor(this.textSecond())
+      }.width('100%').height(40).padding({ left: 12, right: 12 })
+      Divider().color(this.lineColor())
+      Scroll() {
+        Column() {
+          ForEach(this.monitorProfilesByRecent(), (profile: ConnectionProfile, index: number) => {
+            Column() {
+              Row() {
+                Circle().width(7).height(7)
+                  .fill(profile.id === this.currentMonitorProfileId ? this.accentColor : this.textMuted())
+                  .margin({ right: 9 })
+                Column({ space: 2 }) {
+                  Text(profile.name).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(profile.username + '@' + profile.host + ':' + profile.port.toString())
+                    .fontSize(10).fontColor(this.textSecond()).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                if (index === 0 && this.recentActivityAt(profile) > 0) {
+                  Text(this.t('connections.recentHistory')).fontSize(9).fontColor(this.accentColor)
+                }
+              }
+              .width('100%').height(52).padding({ left: 12, right: 12 })
+              .onClick(() => this.selectMonitorProfile(profile.id))
+              if (index < this.profiles.length - 1) {
+                Divider().color(this.lineColor()).margin({ left: 28 })
+              }
+            }
+          }, (profile: ConnectionProfile) => profile.id)
+        }.width('100%')
+      }
+      .width('100%').height(Math.min(260, Math.max(52, this.profiles.length * 53)))
+      .scrollBar(BarState.Auto)
+    }
+    .width(280)
+    .backgroundColor(this.elevatedBg())
+    .border({ width: 1, color: this.lineColor() })
+    .borderRadius(14)
+    .clip(true)
+    .shadow({ radius: 12, color: AppTheme.shadow(this.themeMode), offsetY: 4 })
+  }
+
+  @Builder
   Header() {
     if (this.activeTab === 2) {
       Row() {
@@ -691,32 +905,50 @@ struct Index {
             .fontSize(24)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.textPrimary())
-          Text(this.onlineMonitorCount().toString() + this.t('monitor.onlineSuffix') + ' · ' +
-            this.profiles.length.toString() + this.t('monitor.savedCountSuffix'))
-            .fontSize(13)
-            .fontColor(this.textSecond())
+          Text(this.currentMonitorProfile() === undefined ? this.t('monitor.selectHint') :
+            (this.currentMonitorProfile() as ConnectionProfile).name)
+            .fontSize(13).fontColor(this.textSecond())
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-
-        Image($rawfile('settings_terminal.svg'))
-          .width(22)
-          .height(22)
-          .colorFilter(createIconColorFilter(this.textPrimary()))
-          .margin({ right: 18 })
-        Circle()
-          .width(14)
-          .height(14)
-          .fill('#94A3B8')
-          .margin({ right: 16 })
-        Image($rawfile('ft_sort.svg'))
-          .width(22)
-          .height(22)
-          .colorFilter(createIconColorFilter(this.textSecond()))
+        Row({ space: 16 }) {
+          Text('+').fontSize(28).fontWeight(FontWeight.Medium).fontColor(this.accentColor)
+            .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
+          Image($rawfile('settings_update.svg')).width(22).height(22)
+            .colorFilter(createIconColorFilter(this.accentColor))
+            .onClick(() => this.showMonitorPicker = !this.showMonitorPicker)
+            .bindPopup(this.showMonitorPicker, {
+              builder: this.MonitorDevicePopup.bind(this),
+              placement: Placement.BottomRight,
+              popupColor: Color.Transparent,
+              enableArrow: true,
+              autoCancel: true,
+              onStateChange: (event) => this.showMonitorPicker = event.isVisible
+            })
+          Image($rawfile('settings_terminal.svg'))
+            .width(21).height(21).colorFilter(createIconColorFilter(this.textPrimary()))
+            .onClick(() => {
+              const profile: ConnectionProfile | undefined = this.currentMonitorProfile();
+              if (profile !== undefined) router.pushUrl({ url: 'pages/TerminalPage', params: { profileId: profile.id } });
+            })
+          Circle().width(11).height(11)
+            .fill(this.currentMonitorProfile() !== undefined &&
+              this.monitorStatus(this.currentMonitorProfile() as ConnectionProfile) === this.t('monitor.sshOnline') ?
+              '#22C55E' : '#94A3B8')
+          Image(this.currentMonitorProfile() !== undefined &&
+            this.isMonitorConnected((this.currentMonitorProfile() as ConnectionProfile).id) ?
+            $rawfile('monitor_disconnect.svg') : $rawfile('monitor_connect.svg'))
+            .width(21).height(21).colorFilter(createIconColorFilter(this.accentColor))
+            .onClick(() => {
+              const profile: ConnectionProfile | undefined = this.currentMonitorProfile();
+              if (profile !== undefined) this.toggleMonitorConnection(profile.id);
+            })
+        }
       }
       .width('100%')
       .height(92)
-      .padding({ left: 22, right: 22, top: 0 })
+      .padding({ left: 22, right: 22 })
     } else {
       Row() {
         Blank().layoutWeight(1)
@@ -773,7 +1005,7 @@ struct Index {
 
   @Builder
   CompactOptionRow(icon: Resource, title: string, subtitle: string, color: string, action: () => void,
-    showDivider: boolean = true) {
+    showDivider: boolean = true, showArrow: boolean = true) {
     Column() {
       Row() {
         Row() {
@@ -806,11 +1038,13 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Image($rawfile('ft_up.svg'))
-          .width(18)
-          .height(18)
-          .rotate({ angle: 90 })
-          .colorFilter(createIconColorFilter(this.textMuted()))
+        if (showArrow) {
+          Image($rawfile('ft_up.svg'))
+            .width(18)
+            .height(18)
+            .rotate({ angle: 90 })
+            .colorFilter(createIconColorFilter(this.textMuted()))
+        }
       }
       .width('100%')
       .height(OptionLayout.ROW_HEIGHT)
@@ -925,6 +1159,33 @@ struct Index {
       Text(title).fontSize(13).fontColor(this.textSecond()).layoutWeight(1)
       Text(value).fontSize(13).fontColor(this.textPrimary()).maxLines(2).textAlign(TextAlign.End)
     }.width('100%')
+  }
+
+  @Builder
+  SettingsStaticValueRow(icon: Resource, title: string, value: string, color: string,
+    showDivider: boolean = true) {
+    Column() {
+      Row() {
+        this.SettingsIconBox(icon, color)
+        Text(title)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.textPrimary())
+          .layoutWeight(1)
+        Text(value)
+          .fontSize(13)
+          .fontColor(this.textSecond())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .textAlign(TextAlign.End)
+      }
+      .width('100%')
+      .height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.HORIZONTAL_PADDING })
+      if (showDivider) {
+        Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
+      }
+    }
   }
 
   @Builder
@@ -1526,60 +1787,126 @@ struct Index {
 
   @Builder
   MonitorMetricChip(icon: Resource, label: string, value: string, color: string) {
-    Row({ space: 6 }) {
+    Column({ space: 5 }) {
       Row() {
-        Image(icon).width(14).height(14).colorFilter(createIconColorFilter(color))
-      }
-      .width(25).height(25).justifyContent(FlexAlign.Center)
-      .backgroundColor(color + '18').borderRadius(8)
-      Column({ space: 1 }) {
-        Text(label).fontSize(10).fontColor(this.textSecond()).maxLines(1)
-        Text(value).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.textPrimary()).maxLines(1)
-      }.alignItems(HorizontalAlign.Start)
+        Image(icon).width(14).height(14).colorFilter(createIconColorFilter(color)).margin({ right: 5 })
+        Text(label).fontSize(10).fontColor(this.textSecond()).maxLines(1).layoutWeight(1)
+        Circle().width(6).height(6).fill(color)
+      }.width('100%')
+      Text(value).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).maxLines(1)
+      Progress({ value: Number.parseFloat(value), total: 100, type: ProgressType.Linear })
+        .width('100%').height(3).color(color).backgroundColor(this.lineColor())
+        .style({ strokeWidth: 3, enableSmoothEffect: false })
     }
     .layoutWeight(1)
-    .height(38)
-    .padding({ left: 6, right: 6 })
-    .backgroundColor(AppTheme.isDark(this.themeMode) ? '#111827' : '#F8FAFC')
-    .borderRadius(10)
+    .height(76)
+    .padding({ left: 10, right: 10, top: 9, bottom: 8 })
+    .backgroundColor(this.elevatedBg())
+    .borderRadius(12)
+    .border({ width: 1, color: this.lineColor() })
   }
 
   @Builder
   MonitorTrendChart(profileId: string) {
-    Column({ space: 6 }) {
-      Row({ space: 12 }) {
-        Text('● CPU').fontSize(10).fontColor('#0A84FF')
-        Text('● ' + this.t('monitor.memory')).fontSize(10).fontColor('#8B5CF6')
-        Text('● ' + this.t('monitor.disk')).fontSize(10).fontColor('#F59E0B')
-        Blank()
+    Column({ space: 8 }) {
+      Column({ space: 6 }) {
+        Row({ space: 10 }) {
+          Text('SYSTEM UTILIZATION').fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).layoutWeight(1)
+          Text('CPU').fontSize(9).fontColor('#0A84FF')
+          Text('RAM').fontSize(9).fontColor('#8B5CF6')
+          Text('DISK').fontSize(9).fontColor('#F59E0B')
+        }.width('100%')
+        Stack() {
+          Column() {
+            Row() {
+              Text('100%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Divider().color(this.textMuted()).opacity(0.7).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text('75%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text('50%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Divider().color(this.textMuted()).opacity(0.6).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text('25%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text('0%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Divider().color(this.textMuted()).opacity(0.7).layoutWeight(1)
+            }.width('100%')
+          }.width('100%').height('100%')
+          Polyline({ width: 286, height: 116 }).points(this.monitorChartPoints(profileId, 0, true))
+            .fillOpacity(0).stroke('#0A84FF').strokeWidth(2).translate({ x: 14 })
+          Polyline({ width: 286, height: 116 }).points(this.monitorChartPoints(profileId, 1, true))
+            .fillOpacity(0).stroke('#8B5CF6').strokeWidth(2).translate({ x: 14 })
+          Polyline({ width: 286, height: 116 }).points(this.monitorChartPoints(profileId, 2, true))
+            .fillOpacity(0).stroke('#F59E0B').strokeWidth(2).translate({ x: 14 })
+          if (this.monitorSeries(profileId, 0).length === 0) {
+            Text('WAITING FOR DATA').fontSize(11).fontColor(this.textMuted())
+          }
+        }.width('100%').layoutWeight(1)
         Text(this.t('monitor.samples') + ' ' + this.monitorSeries(profileId, 0).length.toString())
-          .fontSize(10).fontColor(this.textSecond())
-      }.width('100%')
-      Stack() {
-        Divider().color(this.lineColor()).opacity(0.35).align(Alignment.Center)
-        Polyline({ width: 286, height: 52 }).points(this.monitorChartPoints(profileId, 0, true))
-          .fillOpacity(0).stroke('#0A84FF').strokeWidth(2)
-        Polyline({ width: 286, height: 52 }).points(this.monitorChartPoints(profileId, 1, true))
-          .fillOpacity(0).stroke('#8B5CF6').strokeWidth(2)
-        Polyline({ width: 286, height: 52 }).points(this.monitorChartPoints(profileId, 2, true))
-          .fillOpacity(0).stroke('#F59E0B').strokeWidth(2)
-      }.width('100%').height(54)
-      Row({ space: 12 }) {
-        Image($rawfile('settings_network.svg')).width(15).height(15)
-          .colorFilter(createIconColorFilter('#14B8A6'))
-        Text(this.t('monitor.networkTrend')).fontSize(10).fontColor(this.textSecond()).layoutWeight(1)
-        Text('↓ ' + this.monitorMetric(profileId, 3) + '   ↑ ' + this.monitorMetric(profileId, 4))
-          .fontSize(10).fontColor(this.textPrimary())
-      }.width('100%')
-      Stack() {
-        Polyline({ width: 286, height: 42 }).points(this.monitorChartPoints(profileId, 3, false))
-          .fillOpacity(0).stroke('#14B8A6').strokeWidth(2)
-        Polyline({ width: 286, height: 42 }).points(this.monitorChartPoints(profileId, 4, false))
-          .fillOpacity(0).stroke('#EC4899').strokeWidth(2)
-      }.width('100%').height(44)
+          .fontSize(9).fontColor(this.textMuted()).width('100%').textAlign(TextAlign.End)
+      }
+      .width('100%').layoutWeight(1).padding(12).backgroundColor(this.elevatedBg())
+      .borderRadius(14).border({ width: 1, color: this.lineColor() })
+
+      Column({ space: 6 }) {
+        Row() {
+          Text('NETWORK TRAFFIC').fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).layoutWeight(1)
+          Text('RX ' + this.monitorMetric(profileId, 3)).fontSize(10).fontColor('#14B8A6').margin({ right: 10 })
+          Text('TX ' + this.monitorMetric(profileId, 4)).fontSize(10).fontColor('#EC4899')
+        }.width('100%')
+        Stack() {
+          Column() {
+            Row() {
+              Text(this.monitorNetworkScale(profileId, 1)).fontSize(8).fontColor(this.textMuted()).width(48)
+              Divider().color(this.textMuted()).opacity(0.7).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text(this.monitorNetworkScale(profileId, 0.75)).fontSize(8).fontColor(this.textMuted()).width(48)
+              Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text(this.monitorNetworkScale(profileId, 0.5)).fontSize(8).fontColor(this.textMuted()).width(48)
+              Divider().color(this.textMuted()).opacity(0.55).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text(this.monitorNetworkScale(profileId, 0.25)).fontSize(8).fontColor(this.textMuted()).width(48)
+              Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
+            }.width('100%')
+            Blank().layoutWeight(1)
+            Row() {
+              Text('0').fontSize(8).fontColor(this.textMuted()).width(48)
+              Divider().color(this.textMuted()).opacity(0.7).layoutWeight(1)
+            }.width('100%')
+          }.width('100%').height('100%')
+          Polyline({ width: 286, height: 116 }).points(this.monitorChartPoints(profileId, 3, false))
+            .fillOpacity(0).stroke('#14B8A6').strokeWidth(2).translate({ x: 14 })
+          Polyline({ width: 286, height: 116 }).points(this.monitorChartPoints(profileId, 4, false))
+            .fillOpacity(0).stroke('#EC4899').strokeWidth(2).translate({ x: 14 })
+          if (this.monitorSeries(profileId, 3).length === 0) {
+            Text('WAITING FOR DATA').fontSize(11).fontColor(this.textMuted())
+          }
+        }.width('100%').layoutWeight(1)
+      }
+      .width('100%').layoutWeight(1).padding(12).backgroundColor(this.elevatedBg())
+      .borderRadius(14).border({ width: 1, color: this.lineColor() })
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 8, bottom: 10 })
+    .layoutWeight(1)
+    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
   }
 
   @Builder
@@ -1625,7 +1952,7 @@ struct Index {
         Row({ space: 10 }) {
           Image($rawfile('settings_network.svg')).width(15).height(15)
             .colorFilter(createIconColorFilter('#14B8A6'))
-          Text('↓ ' + this.monitorMetric(profile.id, 3) + '   ↑ ' + this.monitorMetric(profile.id, 4))
+          Text('RX ' + this.monitorMetric(profile.id, 3) + '   TX ' + this.monitorMetric(profile.id, 4))
             .fontSize(11).fontColor(this.textSecond()).layoutWeight(1)
           Image($rawfile('settings_timer.svg')).width(15).height(15)
             .colorFilter(createIconColorFilter('#64748B'))
@@ -1644,53 +1971,54 @@ struct Index {
   }
 
   @Builder
-  MonitorPage() {
-    Scroll() {
-      Column() {
-        Blank().height(this.contentTopInset())
-        Row() {
-          Text(this.t('monitor.savedDevices')).fontSize(15).fontWeight(FontWeight.Medium)
-            .fontColor(this.textSecond()).layoutWeight(1)
-          Button(this.showMonitorPicker ? this.t('common.close') : this.t('monitor.addDevice'))
-            .height(34).fontSize(13)
-            .onClick(() => this.showMonitorPicker = !this.showMonitorPicker)
-        }.width('92%').margin({ top: 14, bottom: 8 })
-        Text(this.t('monitor.sharedSource')).fontSize(12).fontColor(this.textSecond()).width('92%').margin({ bottom: 10 })
-        if (this.showMonitorPicker) {
-          Column() {
-            ForEach(this.profiles, (profile: ConnectionProfile) => {
-              Row() {
-                Image($rawfile('settings_server.svg')).width(20).height(20)
-                  .colorFilter(createIconColorFilter(this.accentColor)).margin({ right: 10 })
-                Column({ space: 2 }) {
-                  Text(profile.name).fontSize(14).fontColor(this.textPrimary())
-                  Text(profile.username + '@' + profile.host).fontSize(11).fontColor(this.textSecond())
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                Text(this.monitoredProfileIds.indexOf(profile.id) >= 0 ? this.t('monitor.added') : '+')
-                  .fontSize(16).fontColor(this.accentColor)
-              }.width('100%').height(52).padding({ left: 14, right: 14 })
-                .onClick(() => this.addMonitorProfile(profile.id))
-            }, (profile: ConnectionProfile) => profile.id)
-          }.width('92%').backgroundColor(this.cardBg()).borderRadius(16).clip(true).margin({ bottom: 10 })
-        }
-        if (this.profiles.length === 0) {
-          Text(this.t('monitor.empty')).fontSize(18).fontColor(this.textPrimary()).margin({ top: 30 })
-          Button(this.t('monitor.add')).margin({ top: 18 })
-            .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
-        } else if (this.monitoredProfiles().length === 0) {
-          Text(this.t('monitor.selectHint')).fontSize(14).fontColor(this.textSecond()).margin({ top: 28, bottom: 28 })
-        } else {
-          Column() {
-            ForEach(this.monitoredProfiles(), (profile: ConnectionProfile, index: number) => {
-              this.MonitorDeviceRow(profile, index < this.monitoredProfiles().length - 1)
-            }, (profile: ConnectionProfile) => profile.id)
-          }.width('92%').backgroundColor(this.cardBg()).borderRadius(18).clip(true)
-        }
-        Text(this.t('monitor.refreshHint')).fontSize(12).fontColor(this.textSecond()).width('92%').margin({ top: 12 })
-        Blank().height(this.contentBottomInset())
-      }.width('100%').alignItems(HorizontalAlign.Center)
+  CurrentMonitorDashboard(profile: ConnectionProfile) {
+    Column() {
+      Text(this.monitorRenderToken.toString()).width(0).height(0).opacity(0)
+      Text(this.currentMonitorDetailText).width(0).height(0).opacity(0)
+      Text(this.currentMonitorHistoryText).width(0).height(0).opacity(0)
+      Text(this.currentMonitorStatusText).width(0).height(0).opacity(0)
+      Text(this.monitorLastUpdatedAt.toString()).width(0).height(0).opacity(0)
+      Row({ space: 6 }) {
+        this.MonitorMetricChip($rawfile('settings_cpu.svg'), 'CPU', this.monitorMetric(profile.id, 0), '#0A84FF')
+        this.MonitorMetricChip($rawfile('settings_display.svg'), this.t('monitor.memory'),
+          this.monitorMetric(profile.id, 1), '#8B5CF6')
+        this.MonitorMetricChip($rawfile('settings_folder.svg'), this.t('monitor.disk'),
+          this.monitorMetric(profile.id, 2), '#F59E0B')
+      }.width('100%').padding({ left: 14, right: 14, top: 14 })
+      Row({ space: 10 }) {
+        Image($rawfile('settings_network.svg')).width(17).height(17)
+          .colorFilter(createIconColorFilter('#14B8A6'))
+        Text('RX ' + this.monitorMetric(profile.id, 3) + '   TX ' + this.monitorMetric(profile.id, 4))
+          .fontSize(12).fontColor(this.textSecond()).layoutWeight(1)
+        Image($rawfile('settings_timer.svg')).width(17).height(17)
+          .colorFilter(createIconColorFilter('#64748B'))
+        Text(this.monitorMetric(profile.id, 5)).fontSize(12).fontColor(this.textSecond())
+      }.width('100%').height(42).padding({ left: 18, right: 18 })
+      this.MonitorTrendChart(profile.id)
+      Text(this.monitorStatus(profile)).fontSize(12)
+        .fontColor(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? '#16A34A' : this.textSecond())
+        .width('100%').textAlign(TextAlign.Center).margin({ bottom: 10 })
     }
-    .width('100%').layoutWeight(1)
+    .width('92%').layoutWeight(1).backgroundColor(this.cardBg()).borderRadius(18).clip(true)
+    .margin({ top: 10, bottom: this.contentBottomInset() })
+  }
+
+  @Builder
+  MonitorPage() {
+    Column() {
+      Blank().height(this.contentTopInset())
+      if (this.profiles.length === 0) {
+        Text(this.t('monitor.empty')).fontSize(18).fontColor(this.textPrimary()).margin({ top: 30 })
+        Button(this.t('monitor.add')).margin({ top: 18 })
+          .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
+        Blank().layoutWeight(1)
+      } else if (this.currentMonitorProfile() !== undefined) {
+        ForEach([this.monitorRenderToken], (_revision: number) => {
+          this.CurrentMonitorDashboard(this.currentMonitorProfile() as ConnectionProfile)
+        }, (revision: number) => revision.toString())
+      }
+    }
+    .width('100%').layoutWeight(1).alignItems(HorizontalAlign.Center)
   }
 
   @Builder
@@ -1775,34 +2103,21 @@ struct Index {
         .clip(true)
 
         this.SectionLabel(this.t('mine.aboutSection'))
-        Column({ space: 10 }) {
-          Text('OpenTabSsh')
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.textPrimary())
-            .width('100%')
-          Text(this.t('about.subtitle')).fontSize(13).fontColor(this.textSecond()).width('100%')
-          this.AboutInfoRow(this.t('about.appVersion'), APP_VERSION_NAME + ' (' + APP_VERSION_CODE.toString() + ')')
-          this.AboutInfoRow(this.t('about.buildTime'), BUILD_TIME)
-          this.AboutInfoRow(this.t('about.nativeCore'), this.nativeVersion)
-          Divider().color(this.lineColor()).margin({ top: 2, bottom: 2 })
+        Column() {
+          this.SettingsStaticValueRow($rawfile('settings_update.svg'), this.t('about.appVersion'),
+            APP_VERSION_NAME + ' (' + APP_VERSION_CODE.toString() + ')', '#0A84FF')
+          this.SettingsStaticValueRow($rawfile('settings_timer.svg'), this.t('about.buildTime'), BUILD_TIME, '#6554D9')
           this.SettingsToggleRow($rawfile('settings_display.svg'), this.t('about.keepScreenOn'),
             this.debugKeepScreenOn, '#FF9F0A', (enabled: boolean) => this.setDebugKeepScreenOn(enabled), false)
-          Text(this.t('about.keepScreenOnHint')).fontSize(12).fontColor(this.textSecond()).width('100%')
-          Text(this.t('about.goalTitle')).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.textPrimary()).width('100%')
-          Text(this.t('about.goalBody')).fontSize(13).fontColor(this.textSecond()).width('100%')
-          Text(this.t('about.pending')).fontSize(12).fontColor('#D97706').width('100%')
-          Divider().color(this.lineColor()).margin({ top: 2, bottom: 2 })
           this.CompactOptionRow($rawfile('settings_network.svg'), this.t('mine.share'), '', '#2FC665',
-            () => this.toast(this.t('mine.shareToast')))
+            () => this.toast(this.t('mine.shareToast')), true, false)
           this.CompactOptionRow($rawfile('settings_privacy.svg'), this.t('mine.recordInfo'), this.t('mine.recordInfoSub'), '#FF2965',
-            () => this.toast(this.t('mine.recordInfoToast')), false)
+            () => this.toast(this.t('mine.recordInfoToast')), false, false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
         .borderRadius(18)
         .clip(true)
-        .padding({ top: 18, left: 18, right: 18 })
         .margin({ bottom: 20 })
         Blank().height(this.contentBottomInset())
       }

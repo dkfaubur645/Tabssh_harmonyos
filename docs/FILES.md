@@ -26,6 +26,7 @@
 - `entry/src/main/resources/rawfile/*.svg`：经 `docs/PROICONS_ICONS.md` 登记的 ProIcons UI 资产。
 - `entry/src/main/cpp/`：N-API、Mock Core 与 libssh2 实现入口。
 - `entry/src/main/ets/common/terminal/`：有样式单元格、颜色、备用屏、滚动区、宽字符和协议回复的 VT 解析器；当前仍不是完整 xterm 模拟器。
+- `docs/TERMINAL_UI_BASELINE.md`：终端浅色/深色配色、字号与网格参数、光标、透明 Span、IME 焦点、键盘避让、滚动状态机和已解决问题，供其他 HarmonyOS 项目复用。
 - `docs/`：权威接力、架构、路径、测试和历史资料。
 - `docs/BUILD_READY.md`：当前 `main` 是否可以进入构建测试、优先验证项和测试结果回填规则。
 - `docs/CONNECTION_GROUP_TEST.md`：连接分组专项测试指南，覆盖编辑页分组选择、分组页交互和专项审计。

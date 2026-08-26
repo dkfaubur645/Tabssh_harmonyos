@@ -23,6 +23,7 @@ struct TerminalPage {
   @State terminalLines: TerminalRenderLine[] = [];
   @State command: string = '';
   @State status: string = '';
+  @State manualScrollBrowsing: boolean = false;
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('avoidKeyboardHeight') avoidKeyboardHeight: number = 0;
@@ -53,6 +54,8 @@ struct TerminalPage {
   private terminalTouchStartX: number = 0;
   private terminalTouchStartY: number = 0;
   private terminalTouchMoved: boolean = false;
+  private terminalStableHeight: number = 0;
+  private terminalStableWidth: number = 0;
 
   private t(key: string): string {
     return I18n.t(this.language, key);
@@ -164,6 +167,7 @@ struct TerminalPage {
 
   updateFromTab(tab: TerminalTab): void {
     if (tab.buffer.length > this.consumedLength) {
+      this.manualScrollBrowsing = false;
       this.emulator.consume(tab.buffer.substring(this.consumedLength));
       this.consumedLength = tab.buffer.length;
       this.terminalText = this.emulator.render();
@@ -524,9 +528,10 @@ struct TerminalPage {
       .padding({ left: 13, right: 13 })
       .fontSize(13)
       .fontColor(this.textPrimary())
-      .backgroundColor(Color.Transparent)
-      .border({ width: 1, color: this.lineColor() })
+      .backgroundColor(AppTheme.isDark(this.themeMode) ? '#80171A1E' : '#80F0F4FA')
+      .border({ width: 1, color: AppTheme.isDark(this.themeMode) ? '#55FFFFFF' : '#70FFFFFF' })
       .borderRadius(8)
+      .shadow({ radius: 5, color: AppTheme.isDark(this.themeMode) ? '#44000000' : '#18000000', offsetY: 2 })
       .focusable(false)
       .onClick(action)
   }
@@ -537,8 +542,13 @@ struct TerminalPage {
 
   private updateTerminalSize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
+    if (this.terminalStableWidth > 0 && Math.abs(width - this.terminalStableWidth) > this.terminalStableWidth * 0.2) {
+      this.terminalStableHeight = 0;
+    }
+    this.terminalStableWidth = width;
+    this.terminalStableHeight = Math.max(this.terminalStableHeight, height + this.avoidKeyboardHeight);
     const columns: number = Math.max(20, Math.min(300, Math.floor(width / 6.9)));
-    const rows: number = Math.max(5, Math.min(120, Math.floor(height / 14.5)));
+    const rows: number = Math.max(5, Math.min(120, Math.floor(this.terminalStableHeight / 14.5)));
     if (columns === this.pendingColumns && rows === this.pendingRows) return;
     this.pendingColumns = columns;
     this.pendingRows = rows;
@@ -588,7 +598,8 @@ struct TerminalPage {
         ForEach(this.terminalLines, (line: TerminalRenderLine, lineIndex: number) => {
           ForEach(line.runs, (run: TerminalRenderRun) => {
             Span(run.text)
-              .fontColor(this.terminalForeground(run.foreground))
+              .fontColor(run.cursor ? '#0A84FF' : this.terminalForeground(run.foreground))
+              .backgroundColor(Color.Transparent)
               .fontWeight(run.bold ? FontWeight.Bold : FontWeight.Normal)
               .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
               .decoration({
@@ -603,9 +614,9 @@ struct TerminalPage {
         })
       }
       .fontFamily('monospace')
-      .fontSize(12)
-      .lineHeight(14)
-      .letterSpacing(-0.35)
+      .fontSize(11.5)
+      .lineHeight(13.5)
+      .letterSpacing(-0.45)
       .copyOption(CopyOptions.LocalDevice)
     }
   }
@@ -647,7 +658,8 @@ struct TerminalPage {
         }
         .width('100%')
         .height('100%')
-        .padding(12)
+        .padding({ left: 12, right: 12,
+          top: this.manualScrollBrowsing ? this.avoidStatusBarHeight + 72 : 12, bottom: 66 })
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
             this.terminalTouching = true;
@@ -659,7 +671,10 @@ struct TerminalPage {
           } else if (event.type === TouchType.Move && event.touches.length > 0) {
             const deltaX: number = Math.abs(event.touches[0].x - this.terminalTouchStartX);
             const deltaY: number = Math.abs(event.touches[0].y - this.terminalTouchStartY);
-            if (deltaX > 8 || deltaY > 8) this.terminalTouchMoved = true;
+            if (deltaX > 8 || deltaY > 8) {
+              this.terminalTouchMoved = true;
+              this.manualScrollBrowsing = true;
+            }
           } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
             this.terminalTouching = false;
             if (event.type === TouchType.Up && !this.terminalTouchMoved) this.focusTerminalInput();
@@ -673,61 +688,80 @@ struct TerminalPage {
         this.updateTerminalSize(Number(newValue.width), Number(newValue.height));
       })
 
-      Row() {
-        Button(this.t('common.close')).onClick(() => this.closeAndBack())
-        Column() {
-          Text(this.displayTitle())
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.textPrimary())
-          Text(this.status)
-            .fontSize(12)
-            .fontColor('#38BDF8')
-        }
-        .alignItems(HorizontalAlign.Start)
-        .margin({ left: 12 })
-        .layoutWeight(1)
-        Button(this.t('terminal.sftp'))
-          .enabled(this.tabId.length > 0)
-          .onClick(() => this.openSftp())
-        if (this.canReconnectNow()) {
-          Button(this.t('terminal.reconnectNow')).margin({ left: 6 }).onClick(() => this.reconnectNow())
-        }
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12, bottom: 8, top: 8 })
-      .margin({ top: this.avoidStatusBarHeight })
-      .backgroundColor(this.headerBg())
-      .align(Alignment.Top)
-      .zIndex(2)
+      Column()
+        .width('100%')
+        .height(this.avoidStatusBarHeight + 82)
+        .linearGradient({
+          angle: 180,
+          colors: AppTheme.isDark(this.themeMode)
+            ? [['#BB171A1E', 0.0], ['#AA171A1E', 0.05], ['#99171A1E', 0.12], ['#88171A1E', 0.22],
+              ['#77171A1E', 0.35], ['#66171A1E', 0.52], ['#55171A1E', 0.72], ['#33171A1E', 0.88],
+              ['#00171A1E', 1.0]]
+            : [['#C0F0F4FA', 0.0], ['#B0F0F4FA', 0.05], ['#A0F0F4FA', 0.12], ['#90F0F4FA', 0.22],
+              ['#80F0F4FA', 0.35], ['#70F0F4FA', 0.52], ['#50F0F4FA', 0.72], ['#30F0F4FA', 0.88],
+              ['#00F0F4FA', 1.0]]
+        })
+        .position({ x: 0, y: 0 })
+        .zIndex(1)
 
-      Scroll() {
-        Row({ space: 6 }) {
-          this.TerminalKey('Ctrl-C', () => this.sendControl('\u0003'))
-          this.TerminalKey('Ctrl-D', () => this.sendControl('\u0004'))
-          this.TerminalKey('Esc', () => this.sendControl('\u001b'))
-          this.TerminalKey('Tab', () => this.sendControl('\t'))
-          this.TerminalKey('Home', () => this.sendCursorKey('H'))
-          this.TerminalKey('←', () => this.sendCursorKey('D'))
-          this.TerminalKey('↑', () => this.sendCursorKey('A'))
-          this.TerminalKey('↓', () => this.sendCursorKey('B'))
-          this.TerminalKey('→', () => this.sendCursorKey('C'))
-          this.TerminalKey('End', () => this.sendCursorKey('F'))
+      Column() {
+        Row() {
+          Button(this.t('common.close')).onClick(() => this.closeAndBack())
+          Column() {
+            Text(this.displayTitle())
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.textPrimary())
+            Text(this.status)
+              .fontSize(12)
+              .fontColor('#38BDF8')
+          }
+          .alignItems(HorizontalAlign.Start)
+          .margin({ left: 12 })
+          .layoutWeight(1)
+          Button(this.t('terminal.sftp'))
+            .enabled(this.tabId.length > 0)
+            .onClick(() => this.openSftp())
+          if (this.canReconnectNow()) {
+            Button(this.t('terminal.reconnectNow')).margin({ left: 6 }).onClick(() => this.reconnectNow())
+          }
         }
-        .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+        .width('100%')
+        .padding({ left: 12, right: 12, bottom: 8, top: 8 })
+        .backgroundColor(this.headerBg())
+
+        Blank()
+
+        Scroll() {
+          Row({ space: 6 }) {
+            this.TerminalKey('Ctrl-C', () => this.sendControl('\u0003'))
+            this.TerminalKey('Ctrl-D', () => this.sendControl('\u0004'))
+            this.TerminalKey('Esc', () => this.sendControl('\u001b'))
+            this.TerminalKey('Tab', () => this.sendControl('\t'))
+            this.TerminalKey('Home', () => this.sendCursorKey('H'))
+            this.TerminalKey('←', () => this.sendCursorKey('D'))
+            this.TerminalKey('Up', () => this.sendCursorKey('A'))
+            this.TerminalKey('Down', () => this.sendCursorKey('B'))
+            this.TerminalKey('→', () => this.sendCursorKey('C'))
+            this.TerminalKey('End', () => this.sendCursorKey('F'))
+          }
+          .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+        }
+        .width('100%')
+        .height(54)
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .backgroundColor(Color.Transparent)
+        .padding({ bottom: 4 })
       }
       .width('100%')
-      .height(54)
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .backgroundColor(Color.Transparent)
-      .padding({ bottom: 4 })
-      .align(Alignment.Bottom)
+      .height('100%')
+      .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
+      .hitTestBehavior(HitTestMode.Transparent)
       .zIndex(2)
     }
     .height('100%')
     .width('100%')
-    .padding({ bottom: this.avoidNavigationBarHeight })
     .backgroundColor(this.shellBg())
   }
 }

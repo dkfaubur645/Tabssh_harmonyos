@@ -1,6 +1,8 @@
 # Tabssh_harmonyos
 
-OpenTabSsh 是面向 HarmonyOS / OpenHarmony 的原生 SSH 客户端工程，使用 ArkTS/ArkUI 与 Native C++ N-API。当前版本是可构建、可运行 UI 与 Mock Native Core 的工程骨架，不应被描述为真实 SSH 成品。
+OpenTabSsh 是面向 HarmonyOS / OpenHarmony 的原生 SSH 客户端工程，使用 ArkTS/ArkUI 与 Native C++ N-API。2026-08-26 基础 IPv4/IPv6 密码 SSH、PTY 终端、Asset Store 加密凭据和已保存设备实时监控已在 arm64 USB 真机运行；完整 xterm、私钥真机验收、转发流量、SFTP 大文件和商店发布仍在后续范围。
+
+终端主题、字体、键盘避让和滚动复用规范见 [终端视觉与交互配置基线](docs/TERMINAL_UI_BASELINE.md)。
 
 ## 当前状态
 

@@ -1,10 +1,10 @@
 # 当前仓库状态
 
-更新时间：2026-07-01
+更新时间：2026-08-26
 
 ## 定位
 
-`Tabssh_harmonyos` 是面向 HarmonyOS / OpenHarmony 的 OpenTabSsh 原生 SSH 客户端工程，使用 ArkTS / ArkUI 与 Native C++ N-API。当前仓库是可构建、可运行 UI 与 Mock Native Core 的工程骨架，不应被描述为真实 SSH 成品。
+`Tabssh_harmonyos` 是面向 HarmonyOS / OpenHarmony 的 OpenTabSsh 原生 SSH 客户端工程，使用 ArkTS / ArkUI 与 Native C++ N-API。当前基础功能已在 arm64 USB 真机运行：IPv4/IPv6 密码 SSH、PTY 终端、安全凭据读取、已保存设备监控和主题化界面；仍不是完整 xterm、Netdata 或全功能桌面 SSH 客户端。
 
 ## 当前工程信息
 
@@ -14,10 +14,12 @@
 
 ## 当前能力边界
 
-- 已有：首页、连接编辑、明确标识的 Mock fallback、基础 ANSI/VT 网格、SFTP/转发占位、设置和关于页面。
-- 已编码待验证：固定版本双架构依赖脚本、真实 libssh2 Core、HostKey 阻断/确认、密码/私钥认证、PTY shell 与 SFTP list。
-- 未完成：真实依赖/HAP 端到端证据、完整 xterm、SFTP 写操作、三类转发、持久化、HUKS/ASSET、重连和 Android 全功能矩阵。
-- 凭据只能在测试运行内存中使用，禁止写入源码、日志、文档、截图、备份说明或提交说明。
+- 已验证：固定双 ABI 依赖、真实 libssh2 Core、HostKey 确认、密码认证、PTY、IPv4/IPv6、终端输入/滚动、arm64 USB 安装和真实连接。
+- 已实现：密码与私钥口令使用 HarmonyOS Asset Store 独立加密保存；RDB、日志、导出和文档保持脱敏，应用连接与监控按需读取。
+- 监控：从同一保存设备仓库选择目标，手动连接/断开，保持独立 SSH exec 会话，实时展示 CPU、内存、磁盘、网络和 uptime；设备切换不自动连接。
+- 终端视觉与交互的可复用配置见 `TERMINAL_UI_BASELINE.md`。
+- 未完成：完整 xterm/复杂 TUI 矩阵、私钥认证真机证据、三类转发真实流量、SFTP 大文件与中断恢复、后台长期运行和发布商店流程。
+- 禁止把凭据、签名口令、连接地址或包含隐私的设备日志写入源码、文档和提交记录。
 
 ## 当前分支和备份
 

@@ -56,9 +56,10 @@ export class TerminalRenderRun {
   italic: boolean;
   underline: boolean;
   strikeThrough: boolean;
+  cursor: boolean;
 
   constructor(text: string, foreground: string, background: string, bold: boolean, dim: boolean,
-    italic: boolean, underline: boolean, strikeThrough: boolean) {
+    italic: boolean, underline: boolean, strikeThrough: boolean, cursor: boolean = false) {
     this.text = text;
     this.foreground = foreground;
     this.background = background;
@@ -67,6 +68,7 @@ export class TerminalRenderRun {
     this.italic = italic;
     this.underline = underline;
     this.strikeThrough = strikeThrough;
+    this.cursor = cursor;
   }
 }
 
@@ -939,15 +941,16 @@ export class TerminalEmulator {
       const cursor: boolean = screenRow === this.cursorRow && this.cursorVisible && column === this.cursorColumn;
       const foreground: string = this.resolvedForeground(cell.style, cursor);
       const background: string = this.resolvedBackground(cell.style, cursor);
-      const text: string = cell.style.hidden ? ' ' : cell.text;
+      const text: string = cursor ? '|' : (cell.style.hidden ? ' ' : cell.text);
       const previous: TerminalRenderRun | undefined = runs.length > 0 ? runs[runs.length - 1] : undefined;
       if (previous !== undefined && previous.foreground === foreground && previous.background === background &&
+        previous.cursor === cursor &&
         previous.bold === cell.style.bold && previous.dim === cell.style.dim && previous.italic === cell.style.italic &&
         previous.underline === cell.style.underline && previous.strikeThrough === cell.style.strikeThrough) {
         previous.text += text;
       } else {
         runs.push(new TerminalRenderRun(text, foreground, background, cell.style.bold, cell.style.dim,
-          cell.style.italic, cell.style.underline, cell.style.strikeThrough));
+          cell.style.italic, cell.style.underline, cell.style.strikeThrough, cursor));
       }
     }
     return new TerminalRenderLine(runs);

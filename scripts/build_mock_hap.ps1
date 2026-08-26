@@ -1,6 +1,7 @@
 param(
   [string]$StageRoot = "",
-  [string]$OutputRoot = ""
+  [string]$OutputRoot = "",
+  [switch]$FullVersion
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,7 +24,8 @@ foreach ($path in @($StageRoot, $OutputRoot)) {
   }
 }
 
-& (Join-Path $PSScriptRoot "update_build_info.ps1") | Out-Host
+$versionBump = if ($FullVersion) { "Full" } else { "Incremental" }
+& (Join-Path $PSScriptRoot "update_build_info.ps1") -VersionBump $versionBump | Out-Host
 & (Join-Path $PSScriptRoot "stage_project_for_build.ps1") -StageRoot $StageRoot | Out-Host
 
 $devecoRoot = "C:\Program Files\Huawei\DevEco Studio"

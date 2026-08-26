@@ -1,7 +1,8 @@
 param(
   [string]$StageRoot = "",
   [string]$OutputRoot = "",
-  [string]$DependenciesRoot = ""
+  [string]$DependenciesRoot = "",
+  [switch]$FullVersion
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,7 +28,8 @@ foreach ($path in @($StageRoot, $OutputRoot, $DependenciesRoot)) {
   }
 }
 
-& (Join-Path $PSScriptRoot "update_build_info.ps1") | Out-Host
+$versionBump = if ($FullVersion) { "Full" } else { "Incremental" }
+& (Join-Path $PSScriptRoot "update_build_info.ps1") -VersionBump $versionBump | Out-Host
 $manifestPath = Join-Path $DependenciesRoot "manifest.json"
 if (-not (Test-Path -LiteralPath $manifestPath)) {
   throw "Native dependency manifest is missing. Run scripts\build_native_dependencies.ps1 first: $manifestPath"

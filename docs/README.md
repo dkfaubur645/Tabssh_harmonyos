@@ -16,9 +16,10 @@
 12. `ISSUES.md`：已知问题与风险。
 13. `FILES.md`、`UI.md`：文件职责与页面结构。
 14. `PROICONS_ICONS.md`：唯一允许的图标来源、映射和审计规则。
-15. `UPSTREAM_REFERENCES.md`：TabSSH Web/Android/Desktop 上游参考源码。
-16. `GIT_PUBLISH.md`：提交、推送和 Release 验收。
-17. `NEW_CHAT_PROMPT.md`：新对话可直接复制的提示词。
+15. `TERMINAL_UI_BASELINE.md`：终端配色、字体、网格、键盘、焦点、滚动和问题解决方案；其他项目复用基线。
+16. `UPSTREAM_REFERENCES.md`：TabSSH Web/Android/Desktop 上游参考源码。
+17. `GIT_PUBLISH.md`：提交、推送和 Release 验收。
+18. `NEW_CHAT_PROMPT.md`：新对话可直接复制的提示词。
 
 历史/专项资料：`IMPLEMENTATION_STEPS.md`、`LIBSSH2_COMPILE_GUIDE.md`、`NATIVE_CORE_FUNCTIONS.md`。
 

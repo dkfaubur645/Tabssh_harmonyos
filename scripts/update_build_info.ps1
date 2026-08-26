@@ -1,6 +1,8 @@
 param(
   [string]$ProjectRoot = "",
-  [string]$BuildTime = ""
+  [string]$BuildTime = "",
+  [ValidateSet("None", "Incremental", "Full")]
+  [string]$VersionBump = "None"
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,12 +29,34 @@ if (-not $versionCodeMatch.Success) {
   throw "versionCode was not found in $appPath"
 }
 
-$now = if ([string]::IsNullOrWhiteSpace($BuildTime)) { Get-Date } else { [DateTimeOffset]::Parse($BuildTime).DateTime }
-$offsetNow = if ([string]::IsNullOrWhiteSpace($BuildTime)) { [DateTimeOffset]::Now } else { [DateTimeOffset]::Parse($BuildTime) }
-$displayTime = $offsetNow.ToString("yyyy-MM-dd HH:mm:ss zzz")
-$timestamp = $offsetNow.ToString("o")
-$versionName = $versionNameMatch.Groups[1].Value.Replace("'", "\'")
+$localNow = if ([string]::IsNullOrWhiteSpace($BuildTime)) { Get-Date } else { [DateTime]::Parse($BuildTime) }
+$displayTime = $localNow.ToString("yyyy-MM-dd HH:mm:ss")
+$timestamp = $localNow.ToString("yyyy-MM-ddTHH:mm:ss.fff")
+$versionName = $versionNameMatch.Groups[1].Value
 $versionCode = [int]$versionCodeMatch.Groups[1].Value
+
+if ($VersionBump -ne "None") {
+  $versionMatch = [regex]::Match($versionName, '^(\d+)\.(\d+)\.(\d+)$')
+  if (-not $versionMatch.Success) {
+    throw "versionName must use major.minor.patch format before it can be incremented: $versionName"
+  }
+  $major = [int]$versionMatch.Groups[1].Value
+  $minor = [int]$versionMatch.Groups[2].Value
+  $patch = [int]$versionMatch.Groups[3].Value
+  if ($VersionBump -eq "Full") {
+    $minor++
+    $patch = 0
+  } else {
+    $patch++
+  }
+  $versionName = "$major.$minor.$patch"
+  $versionCode++
+  $appJson = [regex]::Replace($appJson, '("versionName"\s*:\s*")[^"]+(")', "`${1}$versionName`${2}", 1)
+  $appJson = [regex]::Replace($appJson, '("versionCode"\s*:\s*)\d+', "`${1}$versionCode", 1)
+  Set-Content -LiteralPath $appPath -Value $appJson -Encoding UTF8 -NoNewline
+}
+
+$versionName = $versionName.Replace("'", "\'")
 
 $lines = @(
   "export const APP_VERSION_NAME: string = '$versionName';",

@@ -21,9 +21,12 @@ if (-not $ReportRoot.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase
 New-Item -ItemType Directory -Path $ReportRoot -Force | Out-Null
 
 if ([string]::IsNullOrWhiteSpace($HapPath)) {
+  $defaultSignedReal = Join-Path $tempRoot "harmonyos_build\10_Tabssh_harmonyos\entry-default-signed-real.hap"
   $defaultReal = Join-Path $tempRoot "harmonyos_build\10_Tabssh_harmonyos\entry-default-unsigned-real.hap"
   $defaultMock = Join-Path $tempRoot "harmonyos_build\10_Tabssh_harmonyos\entry-default-unsigned.hap"
-  if (Test-Path -LiteralPath $defaultReal) {
+  if (Test-Path -LiteralPath $defaultSignedReal) {
+    $HapPath = $defaultSignedReal
+  } elseif (Test-Path -LiteralPath $defaultReal) {
     $HapPath = $defaultReal
   } elseif (Test-Path -LiteralPath $defaultMock) {
     $HapPath = $defaultMock
