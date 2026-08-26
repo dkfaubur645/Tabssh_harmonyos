@@ -24,6 +24,9 @@ struct TerminalPage {
   @State command: string = '';
   @State status: string = '';
   @State manualScrollBrowsing: boolean = false;
+  @State ctrlPending: boolean = false;
+  @State altPending: boolean = false;
+  @State shiftPending: boolean = false;
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('avoidKeyboardHeight') avoidKeyboardHeight: number = 0;
@@ -432,13 +435,46 @@ struct TerminalPage {
 
   private onTerminalInputChanged(value: string): void {
     if (value.length > this.command.length) {
-      this.queueTerminalInput(value.substring(this.command.length));
+      this.queueTerminalInput(this.applyPendingCtrl(value.substring(this.command.length)));
     } else if (value.length < this.command.length) {
       let deletes: string = '';
       for (let index: number = value.length; index < this.command.length; index++) deletes += '\u007f';
       this.queueTerminalInput(deletes);
     }
     this.command = value;
+  }
+
+  private applyPendingCtrl(sequence: string): string {
+    if ((!this.ctrlPending && !this.altPending && !this.shiftPending) || sequence.length === 0) return sequence;
+    const useCtrl: boolean = this.ctrlPending;
+    const useAlt: boolean = this.altPending;
+    const useShift: boolean = this.shiftPending;
+    this.ctrlPending = false;
+    this.altPending = false;
+    this.shiftPending = false;
+    const first: string = sequence.substring(0, 1);
+    const modifiedFirst: string = useShift ? first.toUpperCase() : first;
+    const upperCode: number = modifiedFirst.toUpperCase().charCodeAt(0);
+    let result: string = modifiedFirst + sequence.substring(1);
+    if (useCtrl && upperCode >= 65 && upperCode <= 90) {
+      result = String.fromCharCode(upperCode - 64) + sequence.substring(1);
+    }
+    return useAlt ? '\u001b' + result : result;
+  }
+
+  private toggleCtrl(): void {
+    this.ctrlPending = !this.ctrlPending;
+    this.focusTerminalInput();
+  }
+
+  private toggleAlt(): void {
+    this.altPending = !this.altPending;
+    this.focusTerminalInput();
+  }
+
+  private toggleShift(): void {
+    this.shiftPending = !this.shiftPending;
+    this.focusTerminalInput();
   }
 
   private queueTerminalInput(sequence: string): void {
@@ -492,6 +528,59 @@ struct TerminalPage {
     this.sendControl(prefix + key);
   }
 
+  private consumeModifierCode(): number {
+    const code: number = 1 + (this.shiftPending ? 1 : 0) + (this.altPending ? 2 : 0) +
+      (this.ctrlPending ? 4 : 0);
+    this.ctrlPending = false;
+    this.altPending = false;
+    this.shiftPending = false;
+    return code;
+  }
+
+  private sendTerminalSpecial(key: string): void {
+    const modifier: number = this.consumeModifierCode();
+    const modified: boolean = modifier > 1;
+    const altUsed: boolean = ((modifier - 1) & 2) !== 0;
+    let sequence: string = '';
+    if (key === 'Enter') sequence = '\r';
+    else if (key === 'Backspace') sequence = '\u007f';
+    else if (key === 'Esc') sequence = '\u001b';
+    else if (key === 'Tab') sequence = modifier === 2 ? '\u001b[Z' : '\t';
+    else if (key === 'Up' || key === 'Down' || key === 'Right' || key === 'Left' ||
+      key === 'Home' || key === 'End') {
+      let suffix: string = 'A';
+      if (key === 'Down') suffix = 'B';
+      else if (key === 'Right') suffix = 'C';
+      else if (key === 'Left') suffix = 'D';
+      else if (key === 'Home') suffix = 'H';
+      else if (key === 'End') suffix = 'F';
+      sequence = modified ? '\u001b[1;' + modifier.toString() + suffix :
+        (this.emulator.isApplicationCursorKeysEnabled() ? '\u001bO' : '\u001b[') + suffix;
+    } else if (key === 'Insert' || key === 'Delete' || key === 'PageUp' || key === 'PageDown') {
+      let number: string = '2';
+      if (key === 'Delete') number = '3';
+      else if (key === 'PageUp') number = '5';
+      else if (key === 'PageDown') number = '6';
+      sequence = '\u001b[' + number + (modified ? ';' + modifier.toString() : '') + '~';
+    } else if (key.substring(0, 1) === 'F') {
+      const functionNumber: number = Number.parseInt(key.substring(1));
+      if (functionNumber >= 1 && functionNumber <= 4) {
+        const suffixes: string[] = ['P', 'Q', 'R', 'S'];
+        sequence = modified ? '\u001b[1;' + modifier.toString() + suffixes[functionNumber - 1] :
+          '\u001bO' + suffixes[functionNumber - 1];
+      } else {
+        const codes: string[] = ['15', '17', '18', '19', '20', '21', '23', '24'];
+        const index: number = functionNumber - 5;
+        if (index >= 0 && index < codes.length) {
+          sequence = '\u001b[' + codes[index] + (modified ? ';' + modifier.toString() : '') + '~';
+        }
+      }
+    }
+    if (altUsed && (key === 'Enter' || key === 'Backspace' || key === 'Esc' || key === 'Tab') &&
+      sequence.length > 0) sequence = '\u001b' + sequence;
+    this.sendControl(sequence);
+  }
+
   private focusTerminalInput(): void {
     const generation: number = ++this.imeWakeGeneration;
     try {
@@ -528,12 +617,46 @@ struct TerminalPage {
       .padding({ left: 13, right: 13 })
       .fontSize(13)
       .fontColor(this.textPrimary())
-      .backgroundColor(AppTheme.isDark(this.themeMode) ? '#80171A1E' : '#80F0F4FA')
+      .backgroundColor(AppTheme.isDark(this.themeMode) ? '#C0171A1E' : '#C0F0F4FA')
       .border({ width: 1, color: AppTheme.isDark(this.themeMode) ? '#55FFFFFF' : '#70FFFFFF' })
       .borderRadius(8)
       .shadow({ radius: 5, color: AppTheme.isDark(this.themeMode) ? '#44000000' : '#18000000', offsetY: 2 })
       .focusable(false)
       .onClick(action)
+  }
+
+  private modifierActive(modifier: string): boolean {
+    if (modifier === 'ctrl') return this.ctrlPending;
+    if (modifier === 'alt') return this.altPending;
+    return this.shiftPending;
+  }
+
+  private toggleModifier(modifier: string): void {
+    if (modifier === 'ctrl') this.ctrlPending = !this.ctrlPending;
+    else if (modifier === 'alt') this.altPending = !this.altPending;
+    else this.shiftPending = !this.shiftPending;
+    this.focusTerminalInput();
+  }
+
+  @Builder
+  TerminalModifierKey(label: string, modifier: string) {
+    Button(label)
+      .height(36)
+      .padding({ left: 13, right: 13 })
+      .fontSize(13)
+      .fontWeight(this.modifierActive(modifier) ? FontWeight.Bold : FontWeight.Normal)
+      .fontColor(this.modifierActive(modifier) ? '#FFFFFF' : this.textPrimary())
+      .backgroundColor(this.modifierActive(modifier) ? '#E00A84FF' :
+        (AppTheme.isDark(this.themeMode) ? '#C0171A1E' : '#C0F0F4FA'))
+      .border({ width: this.modifierActive(modifier) ? 2 : 1,
+        color: this.modifierActive(modifier) ? '#D0FFFFFF' :
+          (AppTheme.isDark(this.themeMode) ? '#55FFFFFF' : '#70FFFFFF') })
+      .borderRadius(8)
+      .shadow({ radius: this.modifierActive(modifier) ? 8 : 5,
+        color: this.modifierActive(modifier) ? '#660A84FF' :
+          (AppTheme.isDark(this.themeMode) ? '#44000000' : '#18000000'), offsetY: 2 })
+      .focusable(false)
+      .onClick(() => this.toggleModifier(modifier))
   }
 
   private lineColor(): string {
@@ -734,16 +857,35 @@ struct TerminalPage {
 
         Scroll() {
           Row({ space: 6 }) {
-            this.TerminalKey('Ctrl-C', () => this.sendControl('\u0003'))
-            this.TerminalKey('Ctrl-D', () => this.sendControl('\u0004'))
-            this.TerminalKey('Esc', () => this.sendControl('\u001b'))
-            this.TerminalKey('Tab', () => this.sendControl('\t'))
-            this.TerminalKey('Home', () => this.sendCursorKey('H'))
-            this.TerminalKey('←', () => this.sendCursorKey('D'))
-            this.TerminalKey('Up', () => this.sendCursorKey('A'))
-            this.TerminalKey('Down', () => this.sendCursorKey('B'))
-            this.TerminalKey('→', () => this.sendCursorKey('C'))
-            this.TerminalKey('End', () => this.sendCursorKey('F'))
+            this.TerminalModifierKey('Ctrl', 'ctrl')
+            this.TerminalModifierKey('Alt', 'alt')
+            this.TerminalModifierKey('Shift', 'shift')
+            this.TerminalKey('Esc', () => this.sendTerminalSpecial('Esc'))
+            this.TerminalKey('Tab', () => this.sendTerminalSpecial('Tab'))
+            this.TerminalKey('Enter', () => this.sendTerminalSpecial('Enter'))
+            this.TerminalKey('Backspace', () => this.sendTerminalSpecial('Backspace'))
+            this.TerminalKey('Insert', () => this.sendTerminalSpecial('Insert'))
+            this.TerminalKey('Delete', () => this.sendTerminalSpecial('Delete'))
+            this.TerminalKey('Home', () => this.sendTerminalSpecial('Home'))
+            this.TerminalKey('End', () => this.sendTerminalSpecial('End'))
+            this.TerminalKey('PgUp', () => this.sendTerminalSpecial('PageUp'))
+            this.TerminalKey('PgDn', () => this.sendTerminalSpecial('PageDown'))
+            this.TerminalKey('←', () => this.sendTerminalSpecial('Left'))
+            this.TerminalKey('↑', () => this.sendTerminalSpecial('Up'))
+            this.TerminalKey('↓', () => this.sendTerminalSpecial('Down'))
+            this.TerminalKey('→', () => this.sendTerminalSpecial('Right'))
+            this.TerminalKey('F1', () => this.sendTerminalSpecial('F1'))
+            this.TerminalKey('F2', () => this.sendTerminalSpecial('F2'))
+            this.TerminalKey('F3', () => this.sendTerminalSpecial('F3'))
+            this.TerminalKey('F4', () => this.sendTerminalSpecial('F4'))
+            this.TerminalKey('F5', () => this.sendTerminalSpecial('F5'))
+            this.TerminalKey('F6', () => this.sendTerminalSpecial('F6'))
+            this.TerminalKey('F7', () => this.sendTerminalSpecial('F7'))
+            this.TerminalKey('F8', () => this.sendTerminalSpecial('F8'))
+            this.TerminalKey('F9', () => this.sendTerminalSpecial('F9'))
+            this.TerminalKey('F10', () => this.sendTerminalSpecial('F10'))
+            this.TerminalKey('F11', () => this.sendTerminalSpecial('F11'))
+            this.TerminalKey('F12', () => this.sendTerminalSpecial('F12'))
           }
           .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         }

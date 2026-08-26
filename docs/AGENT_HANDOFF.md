@@ -6,9 +6,9 @@
 
 基础链路已从早期 Mock 骨架推进到 arm64 USB 真机可用：IPv4/IPv6 密码 SSH、HostKey、PTY、终端输入输出、Asset Store 加密凭据、设置内调试常亮和共享保存设备的实时监控已实现。监控必须由用户点击插头图标后连接，设备切换只更换当前目标、不自动连接；会话在 App 存活期间保持，约 1.5 秒采样 CPU/内存/磁盘/网络/uptime，页面通过显式 render token 实时响应。KPI `Progress` 必须保持 `enableSmoothEffect: false`，否则刷新重建子树时会从零播放。
 
-终端当前可用参数、主题色、IME 焦点、稳定 PTY 高度、自动滚动状态机和已解决故障统一记录在 `TERMINAL_UI_BASELINE.md`。其他项目应引用该文档与 `AppTheme.ets`、`TerminalPage.ets`，不要从早期参考项目复制其键盘自动关闭问题。
+终端当前可用参数、主题色、IME 焦点、稳定 PTY 高度、自动滚动状态机和已解决故障统一记录在 `TERMINAL_UI_BASELINE.md`。扩展键采用 75% 自定义半透明磨砂，不使用系统 BlurStyle；Ctrl/Alt/Shift 直接读取页面 `@State`，可叠加锁定，字符或特殊键发送后解除。特殊键覆盖 Esc、Tab、Enter、Backspace、Insert、Delete、Home、End、PgUp/PgDn、方向键和 F1–F12。其他项目应引用该文档与 `AppTheme.ets`、`TerminalPage.ets`，不要从早期参考项目复制其键盘自动关闭问题。
 
-本机 `build-profile.json5` 含 DevEco 调试签名路径和口令，只能保留为未提交本地修改；提交/推送必须排除它以及调试截图。最近验证构建为 `0.1.26 (27)`，时间 `2026-08-26 12:06:49`，signed HAP SHA256 `A841ED7A89F7D255BA4B179B539D1A511A5F764F497DEA8A83C3991C95EFB0CB`，已覆盖安装并启动于 arm64 USB 真机。调试签名产物不是商店发布证据。
+本机 `build-profile.json5` 含 DevEco 调试签名路径和口令，只能保留为未提交本地修改；提交/推送必须排除它以及调试截图。最近验证构建为 `0.1.31 (32)`，时间 `2026-08-26 13:33:02`，signed HAP SHA256 `9DC1BB2495FC2264636B178D3BD8DE794F6CFE3D04F96F81EC95EC3E5C047629`，已覆盖安装并启动于 arm64 USB 真机。调试签名产物不是商店发布证据。
 
 ## 当前事实
 
