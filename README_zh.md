@@ -2,7 +2,7 @@
 
 这是使用 **ArkTS + ArkUI + Native C++ N-API** 的 HarmonyOS 原生 SSH 客户端工程骨架。
 
-> 2026-08-26：基础 IPv4/IPv6 密码 SSH、PTY 终端、Asset Store 加密凭据和已保存设备实时监控已在 arm64 USB 真机运行。终端配色、字体、IME 避让和滚动规范见 [终端视觉与交互配置基线](docs/TERMINAL_UI_BASELINE.md)。完整 xterm、私钥真机验收、转发流量、SFTP 大文件和商店发布仍待完成。
+> 2026-08-27：`0.2.1` Real HAP 已在 arm64 USB 真机安装启动，基础 IPv4/IPv6 密码 SSH、PTY 终端、Asset Store 加密凭据和已保存设备实时监控可用。全页面已接入明暗自适应高对比文字色，卡片从 Logo/标题栏下方顶部排列。终端规范见 [终端视觉与交互配置基线](docs/TERMINAL_UI_BASELINE.md)，配色规则见 [页面配色与可读性规则](docs/COLOR_CONTRAST_AUDIT.md)。
 
 - 工作区目录：`10_Tabssh_harmonyos`
 - 应用名称：`OpenTabSsh`

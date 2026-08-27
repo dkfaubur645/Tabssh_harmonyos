@@ -38,7 +38,47 @@ export class AppTheme {
   }
 
   static iconSoftBg(mode: string): string {
-    return mode === THEME_DARK ? '#1E2C42' : '#EAF3FF';
+    return mode === THEME_DARK ? '#22334A' : '#E1F0FF';
+  }
+
+  static controlBg(mode: string): string {
+    return mode === THEME_DARK ? '#294463' : '#D9ECFF';
+  }
+
+  static controlText(mode: string): string {
+    return mode === THEME_DARK ? '#A9D5FF' : '#1976C9';
+  }
+
+  static dangerText(mode: string): string {
+    return mode === THEME_DARK ? '#FF9B95' : '#B42318';
+  }
+
+  static warningText(mode: string): string {
+    return mode === THEME_DARK ? '#FBCB74' : '#92400E';
+  }
+
+  static successText(mode: string): string {
+    return mode === THEME_DARK ? '#86EFAC' : '#166534';
+  }
+
+  static infoText(mode: string): string {
+    return mode === THEME_DARK ? '#7CC4FF' : '#075985';
+  }
+
+  static purpleText(mode: string): string {
+    return mode === THEME_DARK ? '#C4B5FD' : '#6D28D9';
+  }
+
+  static cyanText(mode: string): string {
+    return mode === THEME_DARK ? '#67E8F9' : '#0E7490';
+  }
+
+  static roseText(mode: string): string {
+    return mode === THEME_DARK ? '#F9A8D4' : '#BE185D';
+  }
+
+  static switchOn(mode: string): string {
+    return mode === THEME_DARK ? '#5B9ED6' : '#78B9ED';
   }
 
   static bottomNavBg(mode: string): string {

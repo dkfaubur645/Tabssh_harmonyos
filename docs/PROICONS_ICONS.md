@@ -1,53 +1,58 @@
-# ProIcons 图标规则与映射
+# Iconoir 图标规范与来源
 
-## 强制规则
+## 统一规则
 
-- 应用启动图标、底部导航、页面入口、操作按钮、返回/刷新、文件类型和空状态图标统一使用 [ProIcons](https://proicons.com/) 提供的图标，禁止新增自绘 SVG、Emoji 或 Unicode 字符图标。
-- 新增或替换图标必须从 ProIcons 官网或已登记的 ProIcons 提取记录获取；如果 ProIcons 提供彩色/多色配色版本，优先使用彩色配色资产，没有合适彩色版本时才使用单色 stroke/fill SVG 并通过主题色适配。
-- 文字按钮、状态圆点、产品名和 SSH 文本标识不属于图标；不得用字符图标冒充 UI 资产。
-- SVG 统一放在 `entry/src/main/resources/rawfile`，保留 ProIcons 的路径数据；运行时只允许通过尺寸、旋转和 `colorFilter` 做主题适配。
-- 启动图标使用同一 ProIcons `Terminal` SVG，资源名为 `app_icon_proicons.svg`。
-
-## 来源与可追溯性
-
-当前仓库内图标复用了 RustDesk HarmonyOS 参考工程中已从 `proicons` npm 包提取并记录来源的 SVG。该参考工程记录的提取流程为：安装 `proicons` 包、读取 `proicons/dist/esm/icons/*Icon.js`、生成标准 SVG、去除重复属性、卸载临时包。文件传输资产和设置资产分别有 ProIcons 提取记录；设置资产来自 ProIcons 收录的 Lucide Icons 集合。
-
-后续若网络访问 `proicons.com` 或 npm 包失败，等待 5 分钟后重试，最多 3 次；仍失败时只能继续使用已登记的仓库内 ProIcons 资产，不得临时自绘替代。
-
-参考记录只用于确认资产来源，不作为本项目构建输入。本项目构建只读取仓库内已纳入审计的 SVG。
-
-2026-06-29 新增的工具箱页没有新增自绘 SVG，网络、系统、开发工具卡片均复用下方已登记 ProIcons rawfile 资源，通过主题色和浅色背景块做区分。首批工具能力和后续网络工具能力只扩展 ArkTS/HarmonyOS 逻辑，不新增图标。后续如果为某个工具补专属图标，仍必须从 ProIcons 官网或已登记提取记录获取。
+- 应用启动图标以及 `entry/src/main/resources/rawfile` 内全部界面 SVG 均来自 [Iconoir](https://iconoir.com/) 官方 `iconoir@7.12.1` 包的 `icons/regular` 目录。
+- Iconoir 使用 MIT License，当前资产统一为 24×24、`stroke-width="1.5"`、`fill="none"` 的线性图标。
+- 禁止自绘、Emoji、Unicode 字符图标以及混入其他图标库。新增图标只能从同版本 Iconoir regular 目录提取，并在本文件登记。
+- ArkUI 对 stroke 图标统一使用 `colorFilter(BlendMode.SRC_IN)`；不得用 `fillColor` 重绘，也不得修改原始路径。
+- 默认配色模式根据功能位置稳定分配蓝、青、紫、绿、橙、玫红等颜色。设置为单色后，`IconUtils.resolveIconColor()` 对所有图标统一覆盖。
+- 图标容器保持透明，不给图标单独增加实色方块或圆形填充背景；颜色直接赋给 Iconoir SVG 线条。
+- 页面卡片、文字按钮和选中态可保留自身背景，这些属于信息层级与点击反馈，不属于图标背景。
+- App 启动图标的动态图标变体沿用 Iconoir `terminal.svg` 路径，仅改变线条颜色；运行规则和 AppGallery 配置见 `DYNAMIC_APP_ICON.md`。
 
 ## 资源映射
 
-| 本项目资源 | ProIcons 组件/语义 | 使用位置 |
+| 项目资源 | Iconoir 官方文件 | 用途 |
 |---|---|---|
-| `ft_back.svg` | `ArrowLeftIcon` | 返回 |
-| `ft_up.svg` | `ArrowUpIcon` | 方向键、行尾箭头 |
-| `ft_file.svg` / `ft_folder.svg` | `FileIcon` / `FolderIcon` | SFTP 与文件设置 |
-| `ft_new_folder.svg` | `AddSquareIcon` | 新建连接、添加设备 |
-| `ft_remote.svg` | `ComputerIcon` | SFTP/远端入口 |
-| `ft_sort.svg` | ProIcons 下载资源 `417686` | 监控筛选 |
-| `ft_delete.svg` | `DeleteIcon` | 缓存与删除 |
-| `refresh.svg` | `ArrowSyncIcon` | 刷新 |
-| `settings_terminal.svg` | Lucide `terminal` | 启动图标、终端入口 |
-| `settings_network.svg` | Lucide `network` | 连接、局域网与分享 |
-| `settings_monitor.svg` | Lucide `monitor` | 监控 |
-| `settings_display.svg` | Lucide `monitor` | 设置 Tab、显示与字体 |
-| `settings_person.svg` | Lucide `user` | 历史“我的”资源，当前不作为底部 Tab 使用 |
-| `settings_tune.svg` | Lucide `sliders` | 工作台、设置、操作菜单 |
-| `settings_server.svg` | Lucide `server` | 主机与存储 |
-| `settings_shield.svg` | Lucide `shield` | 钥匙串安全入口 |
-| `settings_cpu.svg` | Lucide `cpu` | Redis 预留入口 |
-| `settings_folder.svg` | Lucide `folder` | 文件管理与自动保存 |
-| `settings_timer.svg` | Lucide `timer` | 访问日志 |
-| `settings_update.svg` | Lucide `refresh-cw` | 导入导出、自动压缩/更新语义 |
-| `settings_privacy.svg` | Lucide `file-text` | 笔记与备案信息 |
-| `settings_info.svg` | Lucide `info` | 关于与功能介绍 |
-| `settings_language.svg` | Lucide `languages` | 语言 |
-| `settings_palette.svg` | Lucide `palette` | 主题 |
-| `settings_remark.svg` | Lucide `message-square-plus` | 每日寄语 |
+| `ft_back.svg` | `arrow-left.svg` | 返回 |
+| `ft_delete.svg` | `trash.svg` | 删除 |
+| `ft_file.svg` | `page.svg` | 文件 |
+| `ft_folder.svg` | `folder.svg` | 文件夹 |
+| `ft_new_folder.svg` | `folder-plus.svg` | 新建/添加 |
+| `ft_up.svg` | `nav-arrow-up.svg` | 上级/箭头 |
+| `refresh.svg` | `refresh.svg` | 刷新 |
+| `settings_cpu.svg` | `cpu.svg` | CPU/Redis |
+| `settings_display.svg` | `computer.svg` | 显示/工作台 |
+| `settings_folder.svg` | `folder.svg` | 目录 |
+| `settings_info.svg` | `info-circle.svg` | 信息 |
+| `settings_language.svg` | `language.svg` | 语言 |
+| `settings_monitor.svg` | `database-monitor.svg` | 监控 |
+| `settings_network.svg` | `network.svg` | 网络 |
+| `settings_palette.svg` | `palette.svg` | 主题与配色 |
+| `settings_person.svg` | `user-circle.svg` | 用户/分组 |
+| `settings_privacy.svg` | `page-edit.svg` | 文档/笔记 |
+| `settings_remark.svg` | `message-text.svg` | 文本处理 |
+| `settings_router.svg` | `wifi.svg` | 路由/无线网络 |
+| `settings_server.svg` | `server.svg` | 主机/服务器 |
+| `settings_shield.svg` | `shield-check.svg` | 安全 |
+| `settings_terminal.svg` | `terminal.svg` | 终端 |
+| `settings_timer.svg` | `timer.svg` | 时间/历史 |
+| `settings_tune.svg` | `settings.svg` | 设置/工具箱 |
+| `settings_update.svg` | `refresh-double.svg` | 同步/导入导出 |
+| `sr_add.svg` | `plus.svg` | 添加监控设备 |
+| `sr_plug.svg` | `ev-plug.svg` | 连接监控 |
+| `sr_plug_disconnected.svg` | `ev-plug-xmark.svg` | 断开监控 |
+| `sr_switch.svg` | `network-reverse.svg` | 切换设备 |
+| `app_icon_iconoir.svg` | `terminal.svg` | 应用启动图标 |
 
-## 校验
+## 配色设置
 
-`scripts/audit_project.ps1` 检查本文件、ProIcons 启动资源、底部四个映射、自绘旧 `tab_*.svg` 的移除和已知字符图标的清理。构建仍需验证 SVG 能被 HarmonyOS 资源编译器解析。
+- `colorful`：默认模式，各功能位置使用稳定的多色序列，不在重绘时随机跳色。
+- 单色覆盖：蓝、青、紫、绿、橙、玫红、灰。
+- 偏好键：`iconColorMode`，通过 Preferences 持久化，并同步到 AppStorage。
+- stroke 图标处理参考 `E:\Visual_Studio_Code\11_Rustdesk_harmonyos\docs\UI.md` 的“SVG图标主题适配”规则。
+
+## 审计
+
+`scripts/audit_project.ps1` 检查 rawfile 中恰好包含 29 个 SVG、每个文件均为 Iconoir 1.5 线宽/currentColor stroke 格式、启动图标映射正确、旧 `mc_*` 资源不存在，以及设置页配色持久化链路完整。

@@ -2,7 +2,11 @@
 
 - `AppScope/`：Bundle、版本和应用资源。
 - `entry/src/main/ets/pages/`：ArkUI 页面集合。
-- `entry/src/main/ets/pages/ConnectionEditPage.ets`：连接新增/编辑页；当前已接分组选择器和全屏避让，可把主机关联到分组，凭据仍只保留运行内存。
+- `entry/src/main/ets/pages/ConnectionEditPage.ets`：连接新增/编辑页；支持分组、密码/私钥、HostKey 信任、Auto/IPv4/IPv6、终端类型、连接后脚本和超时。密码与私钥口令由 Asset Store 加密保存，RDB 中始终脱敏。
+- `entry/src/main/ets/pages/LocalTerminalPage.ets`：应用沙箱本地诊断命令台，明确不冒充系统 shell。
+- `entry/src/main/ets/pages/CredentialManagerPage.ets`：列出已保存连接的 Asset Store 凭据状态，支持不显示明文地清除密码/口令。
+- `entry/src/main/ets/pages/RedisClientPage.ets`：基于 TCP 和 RESP 的 Redis 连接、AUTH、命令发送与响应显示页。
+- `entry/src/main/ets/pages/OpsNotesPage.ets`：基于 Preferences 的本地运维备忘录，支持保存、清空和时间戳。
 - `entry/src/main/ets/entryability/EntryAbility.ets`：Stage 入口；初始化 RDB-backed 仓库，开启全屏布局、透明系统栏、窗口隐私保护，并把系统/挖孔/手势避让区写入 `AppStorage`。
 - `entry/src/main/ets/pages/Index.ets`：首页/工作台/连接/监控/设置主页面；工作台主机管理卡片左侧点击进入已保存主机独立页，右侧添加按钮保留原新增主机流程，卡片下方不再显示三个主机选项行，也不内联显示保存主机详情；连接页已移除 logo 下方 SSH/二进制横幅，并把原保存列表位置改为最近 10 条连接历史摘要；设置 Tab 已直接展开主题/语言、文件、缓存、终端、工具和关于分组，并读取全屏避让区 padding；顶部 Logo/标题区使用半透明紧凑渐变和 `headerStatusInset()` 贴近状态栏安全区。
 - `entry/src/main/ets/pages/SavedHostsPage.ets`：已保存主机独立管理页面；承载搜索、分组筛选、排序、收藏、连接、编辑、批量收藏/移组/删除和 `profileRefreshToken` 变更刷新。
@@ -11,22 +15,23 @@
 - `entry/src/main/ets/pages/AuditLogPage.ets`：访问日志页；使用 RDB-backed 摘要日志，展示连接认证结果、批量操作和分组变更，不展示命令输出或凭据；支持 summary-only JSON 导出并唤起系统保存选择器，已从首页工作台入口接入，并随页面根容器接入全屏避让。
 - `entry/src/main/ets/pages/ConnectionHistoryPage.ets`：连接历史页；对齐 Android `ConnectionHistoryActivity` 的只读历史视图，基于 RDB profile 统计字段展示历史主机、成功主机、失败记录和最近连接摘要。
 - `entry/src/main/ets/pages/ConnectionImportExportPage.ets`：连接导入导出页；对齐 Android `ImportExportActivity` 的安全核心路径，支持 OpenSSH config 和脱敏 JSON 连接备份导入/导出，使用系统文件选择器并接入全屏避让。
-- `entry/src/main/resources/base/profile/main_pages.json`：页面路由清单；已注册 `pages/ConnectionGroupPage`、`pages/AuditLogPage`、`pages/ConnectionHistoryPage`、`pages/ConnectionImportExportPage` 与 `pages/ToolboxPage`。
+- `entry/src/main/resources/base/profile/main_pages.json`：页面路由清单；包含主页、SSH/SFTP/转发、连接管理、工具箱、本地诊断、凭据管理、Redis 和运维备忘等全部已注册页面。
 - `entry/src/main/ets/common/`：模型、Native 包装、会话管理和 RDB-backed 仓库。
 - `entry/src/main/ets/common/AppSettings.ets`：应用级主题和语言偏好；用 HarmonyOS `preferences` 持久化，并用 `AppStorage` 驱动页面即时刷新；语言支持 `system/zh/en`，系统模式通过 `@ohos.i18n` 解析首选系统语言后归一到中文/English。
-- `entry/src/main/ets/common/AppTheme.ets`：浅色/深色主题色板，供首页、顶部半透明渐变、底部半透明 Thin blur 胶囊、设置页、工具箱页、连接编辑、终端、SFTP、端口转发和已迁移二级页使用。
+- `entry/src/main/ets/common/AppTheme.ets`：浅色/深色主题色板；除页面、渐变和胶囊外，还提供危险、警告、成功、信息等高对比语义文字色和选中控件颜色。
 - `entry/src/main/ets/common/I18n.ets`：中英双语翻译表；当前覆盖首页主壳、工作台、设置 Tab、设置页、工具箱页、关于、终端设置、连接历史、访问日志、连接分组、连接导入导出、连接编辑、终端、SFTP 和端口转发页，并在 `system` 偏好下按系统语言解析有效词表。
-- `entry/src/main/ets/common/BuildInfo.ets`：构建时生成的版本号、版本码和构建时间常量；关于页展示这些信息。
+- `entry/src/main/ets/common/BuildInfo.ets`：构建时生成版本号、内部版本代码和构建时间；关于与设置只展示用户版本号和构建时间，内部版本代码仅供升级识别。
 - `entry/src/main/ets/common/models/ConnectionProfile.ets`：连接配置模型；已扩展 Android 常见字段，但字段骨架不等于功能完成。
 - `entry/src/main/ets/common/models/ConnectionGroup.ets`：连接分组、搜索过滤和排序模式模型，包含分组规范化逻辑。
 - `entry/src/main/ets/common/models/ConnectionAuditLog.ets`：本地访问日志摘要模型；对齐 Android audit log 的基础事件类型，但不承载命令输出、密码或私钥口令。
 - `entry/src/main/ets/common/services/ConnectionImportExportService.ets`：连接导入导出服务；生成/解析 OpenSSH config 和脱敏 JSON 连接备份，导出前清空密码、私钥文件路径和私钥口令。
 - `entry/src/main/ets/common/storage/ProfileRepository.ets`：RDB-backed 连接仓库；启动时初始化 `relationalStore`，保存分组、主机配置、收藏、排序、HostKey 元数据、连接统计和访问日志摘要，写入前清空密码与私钥口令；导入连接时非覆盖合并并按主机/端口/用户去重；资料变更后更新 `profileRefreshToken` 供首页列表即时刷新。
-- `entry/src/main/ets/common/IconUtils.ets`：ProIcons stroke/fill SVG 的统一主题着色器。
-- `entry/src/main/resources/rawfile/*.svg`：经 `docs/PROICONS_ICONS.md` 登记的 ProIcons UI 资产。
+- `entry/src/main/ets/common/IconUtils.ets`：Iconoir stroke SVG 的默认多彩与单色覆盖着色器。
+- `entry/src/main/resources/rawfile/*.svg`：经 `docs/PROICONS_ICONS.md` 登记的 Iconoir 7.12.1 regular UI 资产。
 - `entry/src/main/cpp/`：N-API、Mock Core 与 libssh2 实现入口。
 - `entry/src/main/ets/common/terminal/`：有样式单元格、颜色、备用屏、滚动区、宽字符和协议回复的 VT 解析器；当前仍不是完整 xterm 模拟器。
 - `docs/TERMINAL_UI_BASELINE.md`：终端浅色/深色配色、字号与网格参数、光标、透明 Span、IME 焦点、键盘避让、滚动状态机和已解决问题，供其他 HarmonyOS 项目复用。
+- `docs/COLOR_CONTRAST_AUDIT.md`：全页面文字对比度、语义色、选中控件和卡片顶部布局规则。
 - `docs/`：权威接力、架构、路径、测试和历史资料。
 - `docs/BUILD_READY.md`：当前 `main` 是否可以进入构建测试、优先验证项和测试结果回填规则。
 - `docs/CONNECTION_GROUP_TEST.md`：连接分组专项测试指南，覆盖编辑页分组选择、分组页交互和专项审计。

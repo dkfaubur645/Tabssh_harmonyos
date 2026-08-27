@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
@@ -316,7 +316,7 @@ struct ConnectionImportExportPage {
       .margin({ left: 12 })
       Text(this.busy ? this.t('import.busy') : this.t('common.refresh'))
         .fontSize(13)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
         .borderRadius(11)
@@ -336,13 +336,11 @@ struct ConnectionImportExportPage {
           Image(icon)
             .width(21)
             .height(21)
-            .colorFilter(createIconColorFilter('#FFFFFF'))
+            .colorFilter(createIconColorFilter(color))
         }
         .width(38)
         .height(38)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(color)
-        .borderRadius(10)
         .margin({ right: 12 })
         Column({ space: 2 }) {
           Text(title)
@@ -389,7 +387,7 @@ struct ConnectionImportExportPage {
         .width('100%')
       Text(this.currentStatusText())
         .fontSize(12)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .width('100%')
     }
     .width('92%')
@@ -431,7 +429,7 @@ struct ConnectionImportExportPage {
         ForEach(this.visibleWarnings(), (warning: string) => {
           Text(warning)
             .fontSize(12)
-            .fontColor('#B45309')
+            .fontColor(AppTheme.warningText(this.themeMode))
             .width('100%')
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -440,9 +438,9 @@ struct ConnectionImportExportPage {
       Row({ space: 8 }) {
         Text(this.t('import.confirm'))
           .fontSize(13)
-          .fontColor(Color.White)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-          .backgroundColor(this.accentColor)
+          .backgroundColor(this.iconSoftBg())
           .borderRadius(11)
           .onClick(() => this.confirmImport())
         Text(this.t('groups.cancel'))

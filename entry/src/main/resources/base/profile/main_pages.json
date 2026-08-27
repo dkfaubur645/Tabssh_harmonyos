@@ -12,6 +12,12 @@
     "pages/SftpPage",
     "pages/PortForwardPage",
     "pages/SettingsPage",
-    "pages/TerminalSettingsPage"
+    "pages/TerminalSettingsPage",
+    "pages/LocalTerminalPage",
+    "pages/CredentialManagerPage",
+    "pages/RedisClientPage",
+    "pages/OpsNotesPage",
+    "pages/LanDiscoveryPage",
+    "pages/LanTransferPage"
   ]
 }

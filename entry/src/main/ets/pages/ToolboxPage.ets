@@ -59,6 +59,20 @@ interface QrVisualRow {
   cells: QrVisualCell[];
 }
 
+interface TopologyNode {
+  key: string;
+  title: string;
+  detail: string;
+  color: string;
+}
+
+interface PortVisualResult {
+  key: string;
+  port: number;
+  open: boolean;
+  elapsedMs: number;
+}
+
 @Entry
 @Component
 struct ToolboxPage {
@@ -75,6 +89,14 @@ struct ToolboxPage {
   @State nginxImporting: boolean = false;
   @State unitMode: string = 'm_ft';
   @State networkInFlight: boolean = false;
+  @State topologyNodes: TopologyNode[] = [];
+  @State topologyGateway: string = '';
+  @State topologyInterface: string = '';
+  @State portVisualResults: PortVisualResult[] = [];
+  @State speedKbps: number = 0;
+  @State speedElapsedMs: number = 0;
+  @State speedBytes: number = 0;
+  @State showToolDetails: boolean = false;
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
@@ -94,12 +116,29 @@ struct ToolboxPage {
     { titleKey: 'toolbox.storage', subtitleKey: 'toolbox.storageSub', category: 'system', icon: $rawfile('settings_folder.svg'), color: '#22C55E', bgColor: '#DCFCE7' },
     { titleKey: 'toolbox.audit', subtitleKey: 'toolbox.auditSub', category: 'system', icon: $rawfile('settings_shield.svg'), color: '#F59E0B', bgColor: '#FEF3C7' },
     { titleKey: 'toolbox.json', subtitleKey: 'toolbox.jsonSub', category: 'develop', icon: $rawfile('settings_tune.svg'), color: '#4661E6', bgColor: '#E0E7FF' },
-    { titleKey: 'toolbox.encode', subtitleKey: 'toolbox.encodeSub', category: 'develop', icon: $rawfile('settings_shield.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
-    { titleKey: 'toolbox.qr', subtitleKey: 'toolbox.qrSub', category: 'develop', icon: $rawfile('settings_update.svg'), color: '#10B981', bgColor: '#D1FAE5' },
+    { titleKey: 'toolbox.encode', subtitleKey: 'toolbox.encodeSub', category: 'develop', icon: $rawfile('settings_terminal.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
+    { titleKey: 'toolbox.qr', subtitleKey: 'toolbox.qrSub', category: 'develop', icon: $rawfile('settings_display.svg'), color: '#10B981', bgColor: '#D1FAE5' },
     { titleKey: 'toolbox.color', subtitleKey: 'toolbox.colorSub', category: 'develop', icon: $rawfile('settings_palette.svg'), color: '#E11D48', bgColor: '#FCE7F3' },
     { titleKey: 'toolbox.text', subtitleKey: 'toolbox.textSub', category: 'develop', icon: $rawfile('settings_language.svg'), color: '#3347A8', bgColor: '#E0E7FF' },
-    { titleKey: 'toolbox.unit', subtitleKey: 'toolbox.unitSub', category: 'develop', icon: $rawfile('settings_update.svg'), color: '#EA580C', bgColor: '#FFEDD5' }
+    { titleKey: 'toolbox.unit', subtitleKey: 'toolbox.unitSub', category: 'develop', icon: $rawfile('settings_remark.svg'), color: '#EA580C', bgColor: '#FFEDD5' }
   ];
+
+  aboutToAppear(): void {
+    const rawParams: Object = router.getParams();
+    if (rawParams === undefined || rawParams === null) return;
+    const params = rawParams as Record<string, string>;
+    const requestedKey: string = params['openToolKey'] || '';
+    if (requestedKey.length === 0) return;
+    const item: ToolboxItem | undefined = this.tools.find((candidate: ToolboxItem) =>
+      candidate.titleKey === requestedKey);
+    if (item === undefined) return;
+    this.openTool(item);
+    if (params['autoRun'] === 'true' && requestedKey === 'toolbox.topology') {
+      setTimeout((): void => {
+        this.discoverSubnet();
+      }, 120);
+    }
+  }
 
   private t(key: string): string {
     return I18n.t(this.language, key);
@@ -131,6 +170,10 @@ struct ToolboxPage {
 
   private chipBg(): string {
     return AppTheme.chipBg(this.themeMode);
+  }
+
+  private buttonSoftBg(): string {
+    return AppTheme.controlBg(this.themeMode);
   }
 
   private categoryTitle(category: string): string {
@@ -202,18 +245,6 @@ struct ToolboxPage {
       return;
     }
 
-    const runnable: boolean = item.titleKey === 'toolbox.json' || item.titleKey === 'toolbox.encode' ||
-      item.titleKey === 'toolbox.text' || item.titleKey === 'toolbox.color' || item.titleKey === 'toolbox.unit' ||
-      item.titleKey === 'toolbox.systemInfo' || item.titleKey === 'toolbox.storage' ||
-      item.titleKey === 'toolbox.ipInfo' || item.titleKey === 'toolbox.topology' ||
-      item.titleKey === 'toolbox.speed' || item.titleKey === 'toolbox.nginx' ||
-      item.titleKey === 'toolbox.ping' || item.titleKey === 'toolbox.portScan' ||
-      item.titleKey === 'toolbox.qr';
-    if (!runnable) {
-      promptAction.showToast({ message: this.t(item.titleKey) + this.t('toolbox.pending'), duration: 1800 });
-      return;
-    }
-
     this.activeToolKey = item.titleKey;
     this.toolInput = this.defaultInputFor(item.titleKey);
     this.toolOutput = '';
@@ -221,6 +252,12 @@ struct ToolboxPage {
     this.qrSvgText = '';
     this.nginxIncludeText = '';
     this.nginxIncludeSummary = '';
+    this.topologyNodes = [];
+    this.portVisualResults = [];
+    this.speedKbps = 0;
+    this.speedElapsedMs = 0;
+    this.speedBytes = 0;
+    this.showToolDetails = false;
     if (item.titleKey === 'toolbox.json') {
       this.formatJson(true);
     } else if (item.titleKey === 'toolbox.encode') {
@@ -260,6 +297,9 @@ struct ToolboxPage {
     this.qrSvgText = '';
     this.nginxIncludeText = '';
     this.nginxIncludeSummary = '';
+    this.topologyNodes = [];
+    this.portVisualResults = [];
+    this.showToolDetails = false;
   }
 
   private errorMessage(error: Error): string {
@@ -766,6 +806,7 @@ struct ToolboxPage {
       return;
     }
     this.networkInFlight = true;
+    this.portVisualResults = [];
     this.toolOutput = this.t('toolbox.running');
     try {
       const endpoint: ParsedEndpoint = this.parseEndpoint(this.toolInput, [22, 80, 443]);
@@ -777,6 +818,8 @@ struct ToolboxPage {
       ];
       for (let i = 0; i < endpoint.ports.length; i++) {
         const result: TcpProbeResult = await this.probeTcp(endpoint.host, endpoint.ports[i], 1500);
+        this.portVisualResults.push({ key: result.port.toString(), port: result.port,
+          open: result.ok, elapsedMs: result.elapsedMs });
         lines.push(result.port.toString() + '/tcp ' +
           (result.ok ? this.t('toolbox.tcpOpen') : this.t('toolbox.tcpClosed')) +
           ' ' + result.elapsedMs.toString() + ' ms');
@@ -874,6 +917,9 @@ struct ToolboxPage {
         this.t('toolbox.discoveryLimit')
       ];
       let found: number = 0;
+      const visualNodes: TopologyNode[] = [];
+      this.topologyInterface = properties.interfaceName;
+      this.topologyGateway = this.formatGateways(properties.routes);
       const ports: number[] = [22, 80, 443];
       for (let i = 0; i < candidates.length; i++) {
         const openPorts: string[] = [];
@@ -885,6 +931,7 @@ struct ToolboxPage {
         }
         if (openPorts.length > 0) {
           found++;
+          visualNodes.push({ key: candidates[i], title: candidates[i], detail: openPorts.join(', '), color: '#22C55E' });
           lines.push(candidates[i] + ' -> ' + openPorts.join(', '));
         }
       }
@@ -894,6 +941,7 @@ struct ToolboxPage {
         lines.splice(3, 0, this.t('toolbox.discoveryFound') + found.toString());
       }
       this.toolOutput = lines.join('\n');
+      this.topologyNodes = visualNodes;
     } catch (error) {
       this.toolOutput = this.t('toolbox.convertError') + this.errorMessage(error as Error);
     } finally {
@@ -960,6 +1008,9 @@ struct ToolboxPage {
       const elapsed: number = Math.max(1, new Date().getTime() - start);
       const bytes: number = this.responseBytes(response.result);
       const kbps: number = Math.round(bytes * 8 / elapsed);
+      this.speedKbps = kbps;
+      this.speedElapsedMs = elapsed;
+      this.speedBytes = bytes;
       this.toolOutput = 'HTTP ' + response.responseCode.toString() +
         '\n' + this.t('toolbox.downloadedBytes') + bytes.toString() +
         '\n' + this.t('toolbox.elapsed') + elapsed.toString() + ' ms' +
@@ -1009,6 +1060,9 @@ struct ToolboxPage {
       });
       const elapsed: number = Math.max(1, new Date().getTime() - start);
       const kbps: number = Math.round(uploadBytes * 8 / elapsed);
+      this.speedKbps = kbps;
+      this.speedElapsedMs = elapsed;
+      this.speedBytes = uploadBytes;
       const responseBytes: number = this.responseBytes(response.result);
       this.toolOutput = 'HTTP ' + response.responseCode.toString() +
         '\n' + this.t('toolbox.uploadedBytes') + uploadBytes.toString() +
@@ -1248,6 +1302,7 @@ struct ToolboxPage {
     this.toolOutput = this.t('toolbox.running');
     try {
       const profiles: ConnectionProfile[] = ProfileRepository.list();
+      const visualNodes: TopologyNode[] = [];
       const lines: string[] = [
         this.t('toolbox.topologyLocal'),
         this.t('toolbox.savedHosts') + profiles.length.toString()
@@ -1258,6 +1313,9 @@ struct ToolboxPage {
         for (let i = 0; i < profiles.length && i < 8; i++) {
           lines.push('- ' + profiles[i].name + ' -> ' + profiles[i].username + '@' +
             profiles[i].host + ':' + profiles[i].port.toString());
+          visualNodes.push({ key: profiles[i].id, title: profiles[i].name,
+            detail: profiles[i].host + ':' + profiles[i].port.toString(),
+            color: ['#1976C9', '#0F9D8A', '#7C5CE5', '#E18428', '#D84E78'][i % 5] });
         }
       }
       const hasDefaultNet: boolean = await connection.hasDefaultNet();
@@ -1265,12 +1323,15 @@ struct ToolboxPage {
       if (hasDefaultNet) {
         const defaultNet: connection.NetHandle = await connection.getDefaultNet();
         const properties: connection.ConnectionProperties = await connection.getConnectionProperties(defaultNet);
+        this.topologyInterface = properties.interfaceName;
+        this.topologyGateway = this.formatGateways(properties.routes);
         lines.push(this.t('toolbox.interfaceName') + properties.interfaceName);
         lines.push(this.t('toolbox.linkAddresses') + this.formatLinkAddresses(properties.linkAddresses));
         lines.push(this.t('toolbox.gateway') + this.formatGateways(properties.routes));
       }
       lines.push(this.t('toolbox.topologyNote'));
       this.toolOutput = lines.join('\n');
+      this.topologyNodes = visualNodes;
     } catch (error) {
       this.toolOutput = this.t('toolbox.convertError') + this.errorMessage(error as Error);
     } finally {
@@ -1901,77 +1962,43 @@ struct ToolboxPage {
 
   @Builder
   LocalInfoCard() {
-    Column() {
-      Row() {
-        Row() {
-          Image($rawfile('settings_display.svg'))
-            .width(24)
-            .height(24)
-            .colorFilter(createIconColorFilter('#FFFFFF'))
-        }
-        .width(48)
-        .height(48)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('#2FB5FF')
-        .borderRadius(14)
-        .margin({ right: 12 })
-        Column({ space: 2 }) {
-          Text(this.t('toolbox.localhost'))
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(Color.White)
-          Text(this.t('toolbox.online'))
-            .fontSize(13)
-            .fontColor('#DDF2FF')
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-      }
-      .width('100%')
-
-      Row() {
-        Column({ space: 6 }) {
-          Row({ space: 6 }) {
-            Image($rawfile('settings_network.svg'))
-              .width(16)
-              .height(16)
-              .colorFilter(createIconColorFilter('#BDE8FF'))
-            Text(this.t('toolbox.localIp'))
-              .fontSize(12)
-              .fontColor('#BDE8FF')
-          }
-          Text('127.0.0.1')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(Color.White)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Column({ space: 6 }) {
-          Row({ space: 6 }) {
-            Image($rawfile('settings_cpu.svg'))
-              .width(16)
-              .height(16)
-              .colorFilter(createIconColorFilter('#BDE8FF'))
-            Text(this.t('toolbox.system'))
-              .fontSize(12)
-              .fontColor('#BDE8FF')
-          }
-          Text('ohos')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(Color.White)
-        }
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-      .margin({ top: 20 })
+    Row({ space: 10 }) {
+      Image($rawfile('settings_display.svg')).width(21).height(21)
+        .colorFilter(createIconColorFilter(this.accentColor))
+      Column({ space: 2 }) {
+        Text(this.t('toolbox.localhost')).fontSize(16).fontWeight(FontWeight.Medium)
+          .fontColor(this.textPrimary())
+        Text('127.0.0.1 · ohos').fontSize(11).fontColor(this.textSecond())
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Circle().width(8).height(8).fill('#22C55E')
+      Text(this.t('toolbox.online')).fontSize(12).fontColor(AppTheme.successText(this.themeMode))
     }
     .width('92%')
-    .padding(20)
-    .backgroundColor(this.accentColor)
-    .borderRadius(18)
+    .height(58)
+    .padding({ left: 14, right: 14 })
+    .backgroundColor(this.cardBg())
+    .border({ width: 1, color: AppTheme.line(this.themeMode) })
+    .borderRadius(14)
     .margin({ top: 8 })
+  }
+
+  private activeTool(): ToolboxItem | undefined {
+    return this.tools.find((item: ToolboxItem) => item.titleKey === this.activeToolKey);
+  }
+
+  private activeToolColor(): string {
+    const item: ToolboxItem | undefined = this.activeTool();
+    return item === undefined ? this.accentColor : item.color;
+  }
+
+  private activeToolIcon(): Resource {
+    const item: ToolboxItem | undefined = this.activeTool();
+    return item === undefined ? $rawfile('settings_tune.svg') : item.icon;
+  }
+
+  private activeToolSubtitle(): string {
+    const item: ToolboxItem | undefined = this.activeTool();
+    return item === undefined ? '' : this.t(item.subtitleKey);
   }
 
   @Builder
@@ -2006,11 +2033,11 @@ struct ToolboxPage {
     Text(this.categoryTitle(category))
       .fontSize(13)
       .fontWeight(this.selectedCategory === category ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.selectedCategory === category ? Color.White : this.textSecond())
+      .fontColor(this.selectedCategory === category ? AppTheme.controlText(this.themeMode) : this.textSecond())
       .height(38)
       .padding({ left: 18, right: 18 })
       .textAlign(TextAlign.Center)
-      .backgroundColor(this.selectedCategory === category ? this.accentColor : this.chipBg())
+      .backgroundColor(this.selectedCategory === category ? this.buttonSoftBg() : this.chipBg())
       .borderRadius(19)
       .margin({ right: 10, bottom: 8 })
       .onClick(() => this.selectedCategory = category)
@@ -2018,47 +2045,25 @@ struct ToolboxPage {
 
   @Builder
   ToolCard(item: ToolboxItem) {
-    Column() {
+    Row() {
       Row() {
-        Row() {
-          Image(item.icon)
-            .width(26)
-            .height(26)
-            .colorFilter(createIconColorFilter(item.color))
-        }
-        .width(52)
-        .height(52)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(item.bgColor)
-        .borderRadius(14)
-        .layoutWeight(1)
+        Image(item.icon)
+          .width(19)
+          .height(19)
+          .colorFilter(createIconColorFilter(item.color))
       }
-      .width('100%')
-      .justifyContent(FlexAlign.Start)
-
-      Blank().height(20)
-      Text(this.t(item.titleKey))
-        .fontSize(17)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.textPrimary())
-        .width('100%')
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(this.t(item.subtitleKey))
-        .fontSize(12)
-        .fontColor(this.textSecond())
-        .width('100%')
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .margin({ top: 7 })
+      .width(38)
+      .height(38)
+      .justifyContent(FlexAlign.Center)
     }
-    .width('47%')
-    .height(158)
-    .padding(16)
-    .backgroundColor(this.cardBg())
-    .borderRadius(18)
-    .shadow({ radius: 8, color: AppTheme.shadow(this.themeMode), offsetY: 2 })
-    .margin({ right: 10, bottom: 12 })
+    .width('15%')
+    .height(46)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Color.Transparent)
+    .border({ width: this.activeToolKey === item.titleKey ? 1 : 0,
+      color: this.activeToolKey === item.titleKey ? this.accentColor : Color.Transparent })
+    .borderRadius(11)
+    .margin({ right: 5, bottom: 5 })
     .onClick(() => this.openTool(item))
   }
 
@@ -2067,8 +2072,8 @@ struct ToolboxPage {
     Button(title)
       .height(34)
       .fontSize(12)
-      .fontColor(selected ? Color.White : this.textSecond())
-      .backgroundColor(selected ? this.accentColor : this.chipBg())
+      .fontColor(AppTheme.controlText(this.themeMode))
+      .backgroundColor(this.buttonSoftBg())
       .borderRadius(17)
       .margin({ right: 8, bottom: 8 })
       .onClick(action)
@@ -2128,16 +2133,156 @@ struct ToolboxPage {
     }
   }
 
+  private outputLines(): string[] {
+    return this.toolOutput.split(/\r\n|\r|\n/).filter((line: string) => line.trim().length > 0);
+  }
+
+  private colorPreviewValue(): string {
+    const value: string = this.toolInput.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(value) ? value : this.chipBg();
+  }
+
+  private usesVisualOutput(): boolean {
+    return this.activeToolKey === 'toolbox.topology' || this.activeToolKey === 'toolbox.portScan' ||
+      this.activeToolKey === 'toolbox.speed' || this.activeToolKey === 'toolbox.color' ||
+      this.activeToolKey === 'toolbox.systemInfo' || this.activeToolKey === 'toolbox.storage' ||
+      this.activeToolKey === 'toolbox.ipInfo' || this.activeToolKey === 'toolbox.ping';
+  }
+
+  private outputPanelTitle(): string {
+    return this.usesVisualOutput() ? this.t('toolbox.visualResult') : this.t('toolbox.rawDetails');
+  }
+
+  @Builder
+  TopologyDiagram() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Image($rawfile('settings_display.svg')).width(22).height(22)
+          .colorFilter(createIconColorFilter('#1976C9'))
+        Column({ space: 1 }) {
+          Text(this.t('toolbox.topologyLocal')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+          Text(this.topologyInterface.length > 0 ? this.topologyInterface : 'HarmonyOS')
+            .fontSize(11).fontColor(this.textSecond())
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      }.width('100%').height(50).padding({ left: 12, right: 12 }).backgroundColor(this.elevatedBg()).borderRadius(12)
+      Divider().vertical(true).height(18).color('#7C5CE5').strokeWidth(2)
+      Row({ space: 8 }) {
+        Image($rawfile('settings_router.svg')).width(21).height(21)
+          .colorFilter(createIconColorFilter('#7C5CE5'))
+        Text(this.topologyGateway.length > 0 ? this.topologyGateway : this.t('toolbox.gateway'))
+          .fontSize(12).fontColor(this.textPrimary()).maxLines(2)
+      }.width('100%').height(52).padding({ left: 12, right: 12 })
+        .backgroundColor(this.elevatedBg()).borderRadius(12)
+      Divider().vertical(true).height(18).color('#0F9D8A').strokeWidth(2)
+      Flex({ wrap: FlexWrap.Wrap }) {
+        ForEach(this.topologyNodes, (node: TopologyNode) => {
+          Column({ space: 3 }) {
+            Image($rawfile('settings_server.svg')).width(20).height(20)
+              .colorFilter(createIconColorFilter(node.color))
+            Text(node.title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(node.detail).fontSize(9).fontColor(this.textSecond()).maxLines(2)
+          }.width('31%').height(76).padding(7).margin({ right: 6, bottom: 6 })
+            .border({ width: 1, color: node.color }).borderRadius(11)
+        }, (node: TopologyNode) => node.key)
+      }.width('100%')
+      if (this.topologyNodes.length === 0) {
+        Text(this.t('toolbox.discoveryNone')).fontSize(12).fontColor(this.textMuted()).width('100%').textAlign(TextAlign.Center)
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  PortResultGrid() {
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(this.portVisualResults, (result: PortVisualResult) => {
+        Column({ space: 3 }) {
+          Text(result.port.toString()).fontSize(18).fontWeight(FontWeight.Bold)
+            .fontColor(result.open ? AppTheme.successText(this.themeMode) : AppTheme.dangerText(this.themeMode))
+          Text(result.open ? this.t('toolbox.tcpOpen') : this.t('toolbox.tcpClosed'))
+            .fontSize(11).fontColor(this.textSecond())
+          Text(result.elapsedMs.toString() + ' ms').fontSize(10).fontColor(this.textMuted())
+        }.width('31%').height(70).justifyContent(FlexAlign.Center).margin({ right: 6, bottom: 6 })
+          .border({ width: 1, color: result.open ? '#22C55E' : '#EF4444' }).borderRadius(11)
+      }, (result: PortVisualResult) => result.key)
+    }.width('100%')
+  }
+
+  @Builder
+  SpeedDashboard() {
+    Row({ space: 8 }) {
+      this.MetricCard(this.t('toolbox.throughput'), this.speedKbps.toString() + ' kbps', '#1976C9')
+      this.MetricCard(this.t('toolbox.elapsed'), this.speedElapsedMs.toString() + ' ms', '#E18428')
+      this.MetricCard(this.t('toolbox.downloadedBytes'), this.speedBytes.toString(), '#0F9D8A')
+    }.width('100%')
+  }
+
+  @Builder
+  MetricCard(label: string, value: string, color: string) {
+    Column({ space: 4 }) {
+      Row().width(20).height(3).backgroundColor(color).borderRadius(2)
+      Text(value).fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).maxLines(1)
+      Text(label).fontSize(9).fontColor(this.textSecond()).maxLines(1)
+    }.layoutWeight(1).height(58).justifyContent(FlexAlign.Center)
+      .backgroundColor(this.elevatedBg()).borderRadius(11)
+  }
+
+  @Builder
+  PanelLabel(title: string, color: string) {
+    Row({ space: 7 }) {
+      Row().width(3).height(14).backgroundColor(color).borderRadius(2)
+      Text(title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.textSecond())
+    }.width('100%').height(24)
+  }
+
+  @Builder
+  RawDetailsPanel() {
+    Column() {
+      Row() {
+        this.PanelLabel(this.t('toolbox.rawDetails'), this.activeToolColor())
+        Image($rawfile('ft_up.svg')).width(15).height(15)
+          .rotate({ angle: this.showToolDetails ? 0 : 180 })
+          .colorFilter(createIconColorFilter(this.textMuted()))
+      }.width('100%').onClick(() => this.showToolDetails = !this.showToolDetails)
+      if (this.showToolDetails) {
+        Text(this.toolOutput.length > 0 ? this.toolOutput : this.t('toolbox.noOutput'))
+          .fontSize(11).fontColor(this.textSecond()).fontFamily('monospace')
+          .copyOption(CopyOptions.LocalDevice).width('100%').padding(10)
+          .backgroundColor(this.elevatedBg()).borderRadius(10)
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  StructuredOutput() {
+    Column({ space: 6 }) {
+      ForEach(this.outputLines(), (line: string, index: number) => {
+        Row({ space: 8 }) {
+          Circle().width(7).height(7).fill(['#1976C9', '#0F9D8A', '#7C5CE5', '#E18428'][index % 4])
+          Text(line).fontSize(12).fontColor(this.textPrimary()).layoutWeight(1).copyOption(CopyOptions.LocalDevice)
+        }.width('100%').height(40).padding({ left: 10, right: 10 })
+          .backgroundColor(this.elevatedBg()).borderRadius(9)
+      }, (line: string, index: number) => index.toString() + line)
+    }.width('100%')
+  }
+
   @Builder
   ToolRunner() {
     if (this.activeToolKey.length > 0) {
       Column({ space: 12 }) {
         Row() {
-          Text(this.t(this.activeToolKey))
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.textPrimary())
-            .layoutWeight(1)
+          Image(this.activeToolIcon()).width(24).height(24)
+            .colorFilter(createIconColorFilter(this.activeToolColor())).margin({ right: 10 })
+          Column({ space: 2 }) {
+            Text(this.t(this.activeToolKey)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.textPrimary())
+            Text(this.activeToolSubtitle()).fontSize(11).fontColor(this.textSecond()).maxLines(1)
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Row({ space: 5 }) {
+            Circle().width(7).height(7).fill(this.networkInFlight ? '#F59E0B' : '#22C55E')
+            Text(this.networkInFlight ? this.t('toolbox.running') : this.t('common.enabled'))
+              .fontSize(10).fontColor(this.networkInFlight ? AppTheme.warningText(this.themeMode) :
+                AppTheme.successText(this.themeMode))
+          }.margin({ right: 8 })
           Button(this.t('common.close'))
             .height(34)
             .fontSize(12)
@@ -2146,7 +2291,11 @@ struct ToolboxPage {
             .borderRadius(17)
             .onClick(() => this.closeTool())
         }
-        .width('100%')
+        .width('100%').height(52).padding({ left: 2, right: 2 })
+
+        Divider().color(AppTheme.line(this.themeMode))
+
+        this.PanelLabel(this.t('toolbox.operationPanel'), this.activeToolColor())
 
         if (this.activeToolKey === 'toolbox.systemInfo' || this.activeToolKey === 'toolbox.storage' ||
           this.activeToolKey === 'toolbox.ipInfo' || this.activeToolKey === 'toolbox.topology') {
@@ -2208,16 +2357,32 @@ struct ToolboxPage {
         if (this.activeToolKey === 'toolbox.qr') {
           this.QrPreview()
         }
-
-        Text(this.toolOutput.length > 0 ? this.toolOutput : this.t('toolbox.noOutput'))
-          .fontSize(13)
-          .fontColor(this.textPrimary())
-          .fontFamily('monospace')
-          .copyOption(CopyOptions.LocalDevice)
-          .width('100%')
-          .padding(12)
-          .backgroundColor(this.elevatedBg())
-          .borderRadius(12)
+        this.PanelLabel(this.outputPanelTitle(), this.activeToolColor())
+        if (this.activeToolKey === 'toolbox.topology') {
+          this.TopologyDiagram()
+        } else if (this.activeToolKey === 'toolbox.portScan' && this.portVisualResults.length > 0) {
+          this.PortResultGrid()
+        } else if (this.activeToolKey === 'toolbox.speed' && this.speedElapsedMs > 0) {
+          this.SpeedDashboard()
+        } else if (this.activeToolKey === 'toolbox.color') {
+          Row({ space: 12 }) {
+            Row().width(54).height(54).backgroundColor(this.colorPreviewValue()).borderRadius(12)
+              .border({ width: 1, color: AppTheme.line(this.themeMode) })
+            Text(this.toolOutput.length > 0 ? this.toolOutput : this.t('toolbox.noOutput'))
+              .fontSize(13).fontColor(this.textPrimary()).layoutWeight(1).copyOption(CopyOptions.LocalDevice)
+          }.width('100%').padding(10).backgroundColor(this.elevatedBg()).borderRadius(12)
+        } else if (this.activeToolKey === 'toolbox.systemInfo' || this.activeToolKey === 'toolbox.storage' ||
+          this.activeToolKey === 'toolbox.ipInfo' || this.activeToolKey === 'toolbox.ping') {
+          this.StructuredOutput()
+        } else {
+          Text(this.toolOutput.length > 0 ? this.toolOutput : this.t('toolbox.noOutput'))
+            .fontSize(13).fontColor(this.textPrimary()).fontFamily('monospace')
+            .copyOption(CopyOptions.LocalDevice).width('100%').padding(12)
+            .backgroundColor(this.elevatedBg()).borderRadius(12)
+        }
+        if (this.usesVisualOutput()) {
+          this.RawDetailsPanel()
+        }
       }
       .width('92%')
       .padding(16)
@@ -2261,8 +2426,6 @@ struct ToolboxPage {
           .width('92%')
           .margin({ top: 16 })
 
-          this.ToolRunner()
-
           if (this.selectedCategory === 'all') {
             this.ToolSection('network')
             this.ToolSection('system')
@@ -2270,6 +2433,7 @@ struct ToolboxPage {
           } else {
             this.ToolSection(this.selectedCategory)
           }
+          this.ToolRunner()
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)

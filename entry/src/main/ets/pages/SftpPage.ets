@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
@@ -6,7 +6,7 @@ import common from '@ohos.app.ability.common';
 import { NativeJsonResult, NativeSshCore } from '../common/native/NativeSshCore';
 import { SftpEntry, TerminalTab } from '../common/models/TerminalModels';
 import { TerminalSessionManager } from '../common/services/TerminalSessionManager';
-import { createIconColorFilter } from '../common/IconUtils';
+import { createIconColorFilter, iconDefaultColor } from '../common/IconUtils';
 import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
@@ -339,11 +339,12 @@ struct SftpPage {
 
       Row({ space: 8 }) {
         Button(this.t('sftp.parent')).height(36).fontSize(13).enabled(this.currentPath !== '/' && !this.busy)
+          .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
           .onClick(() => {
             const cut: number = this.currentPath.lastIndexOf('/');
             this.loadList(cut <= 0 ? '/' : this.currentPath.substring(0, cut));
           })
-        Text(this.currentPath).fontColor(this.accentColor).fontSize(13).layoutWeight(1).maxLines(1)
+        Text(this.currentPath).fontColor(AppTheme.controlText(this.themeMode)).fontSize(13).layoutWeight(1).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('92%').height(42)
@@ -352,6 +353,7 @@ struct SftpPage {
         TextInput({ text: this.uploadName, placeholder: this.t('sftp.uploadName') })
           .height(40).fontSize(13).layoutWeight(1).onChange((value: string) => this.uploadName = value)
         Button(this.t('sftp.chooseUpload')).height(40).fontSize(13).enabled(!this.busy).onClick(() => this.upload())
+          .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
       }
       .width('92%').margin({ bottom: 8 })
 
@@ -359,6 +361,7 @@ struct SftpPage {
         TextInput({ text: this.folderName, placeholder: this.t('sftp.folderName') })
           .height(40).fontSize(13).layoutWeight(1).onChange((value: string) => this.folderName = value)
         Button(this.t('sftp.mkdir')).height(40).fontSize(13).enabled(!this.busy).onClick(() => this.createDirectory())
+          .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
       }
       .width('92%').margin({ bottom: 8 })
 
@@ -368,6 +371,7 @@ struct SftpPage {
         TextInput({ text: this.textContent, placeholder: this.t('sftp.textContent') })
           .height(40).fontSize(13).layoutWeight(1).onChange((value: string) => this.textContent = value)
         Button(this.t('sftp.createVerify')).height(40).fontSize(12).enabled(!this.busy)
+          .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
           .onClick(() => this.createTextAndVerify())
       }
       .width('92%').margin({ bottom: 8 })
@@ -379,18 +383,22 @@ struct SftpPage {
             TextInput({ text: this.renameName, placeholder: this.t('sftp.newName') }).height(36).fontSize(12).layoutWeight(1)
               .onChange((value: string) => this.renameName = value)
             Button(this.t('sftp.rename')).height(36).fontSize(12).enabled(!this.busy).onClick(() => this.renameSelected())
+              .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
             if (this.selectedType === 'file') {
               Button(this.t('sftp.download')).height(36).fontSize(12).enabled(!this.busy).onClick(() => this.downloadSelected())
+                .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
             }
           }
           Row({ space: 7 }) {
             TextInput({ text: this.modeText, placeholder: '644' }).height(36).fontSize(12).width(88)
               .type(InputType.Number).onChange((value: string) => this.modeText = value)
             Button(this.t('sftp.mode')).height(36).fontSize(12).enabled(!this.busy).onClick(() => this.chmodSelected())
+              .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
             Button(this.t('common.delete')).height(36).fontSize(12).enabled(!this.busy).backgroundColor('#D92D20')
               .onClick(() => this.removeSelected())
             Blank()
             Button(this.t('sftp.cancelSelect')).height(36).fontSize(12).onClick(() => this.clearSelection())
+              .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
           }
         }
         .width('92%').padding(10).backgroundColor(this.cardBg()).borderRadius(14).margin({ bottom: 8 })
@@ -401,7 +409,8 @@ struct SftpPage {
           ListItem() {
             Row() {
               Image(entry.type === 'dir' ? $rawfile('ft_folder.svg') : $rawfile('ft_file.svg'))
-                .width(22).height(22).colorFilter(createIconColorFilter(this.accentColor))
+                .width(22).height(22).colorFilter(createIconColorFilter(entry.type === 'dir' ?
+                  iconDefaultColor(1) : iconDefaultColor(2)))
               Column({ space: 2 }) {
                 Text(entry.name).fontColor(this.textPrimary()).fontSize(15).maxLines(1)
                 Text(entry.size.toString() + this.t('sftp.bytes')).fontColor(this.textSecond()).fontSize(11)

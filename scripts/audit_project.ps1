@@ -44,6 +44,13 @@ $appSettingsPath = Join-Path $projectRoot "entry\src\main\ets\common\AppSettings
 $appSettings = if (Test-Path -LiteralPath $appSettingsPath) { Get-Content -LiteralPath $appSettingsPath -Raw } else { "" }
 $appThemePath = Join-Path $projectRoot "entry\src\main\ets\common\AppTheme.ets"
 $appTheme = if (Test-Path -LiteralPath $appThemePath) { Get-Content -LiteralPath $appThemePath -Raw } else { "" }
+$allPageThemeText = (Get-ChildItem -LiteralPath (Join-Path $projectRoot "entry\src\main\ets\pages") -Filter "*.ets" -File |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+$unsafeThemeTextColor = $allPageThemeText.Contains(".fontColor(this.accentColor)") -or
+  $allPageThemeText.Contains(".fontColor('#F59E0B')") -or $allPageThemeText.Contains(".fontColor('#38BDF8')") -or
+  $allPageThemeText.Contains(".fontColor('#DC2626')") -or $allPageThemeText.Contains(".fontColor('#D92D20')")
+$verticallyCenteredPageRoot = [regex]::IsMatch($allPageThemeText,
+  "\.width\('100%'\)\s*\.height\('100%'\)\s*\.justifyContent\(FlexAlign\.Center\)")
 $i18nPath = Join-Path $projectRoot "entry\src\main\ets\common\I18n.ets"
 $i18n = if (Test-Path -LiteralPath $i18nPath) { Get-Content -LiteralPath $i18nPath -Raw } else { "" }
 $buildInfoPath = Join-Path $projectRoot "entry\src\main\ets\common\BuildInfo.ets"
@@ -73,6 +80,24 @@ $groupPagePath = Join-Path $projectRoot "entry\src\main\ets\pages\ConnectionGrou
 $groupPage = if (Test-Path -LiteralPath $groupPagePath) { Get-Content -LiteralPath $groupPagePath -Raw } else { "" }
 $toolboxPagePath = Join-Path $projectRoot "entry\src\main\ets\pages\ToolboxPage.ets"
 $toolboxPage = if (Test-Path -LiteralPath $toolboxPagePath) { Get-Content -LiteralPath $toolboxPagePath -Raw } else { "" }
+$iconoirIconFiles = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\rawfile") -Filter "*.svg" -File -ErrorAction SilentlyContinue)
+$iconoirIconsValid = $iconoirIconFiles.Count -eq 29
+foreach ($iconFile in $iconoirIconFiles) {
+  $iconText = Get-Content -LiteralPath $iconFile.FullName -Raw
+  if (-not $iconText.Contains("<svg") -or -not $iconText.Contains('stroke-width="1.5"') -or
+    -not $iconText.Contains('stroke="currentColor"') -or $iconText.Contains("Security Checkpoint") -or
+    $iconText.Contains("<!DOCTYPE html")) {
+    $iconoirIconsValid = $false
+  }
+}
+$svgRepoActionFiles = @("sr_plug.svg", "sr_plug_disconnected.svg", "sr_add.svg", "sr_switch.svg")
+$svgRepoActionsValid = $true
+foreach ($iconName in $svgRepoActionFiles) {
+  $iconPath = Join-Path $projectRoot "entry\src\main\resources\rawfile\$iconName"
+  if (-not (Test-Path -LiteralPath $iconPath)) { $svgRepoActionsValid = $false; continue }
+  $iconText = Get-Content -LiteralPath $iconPath -Raw
+  if (-not $iconText.Contains("<svg") -or $iconText.Contains("Security Checkpoint")) { $svgRepoActionsValid = $false }
+}
 $terminalSettingsPagePath = Join-Path $projectRoot "entry\src\main\ets\pages\TerminalSettingsPage.ets"
 $terminalSettingsPage = if (Test-Path -LiteralPath $terminalSettingsPagePath) { Get-Content -LiteralPath $terminalSettingsPagePath -Raw } else { "" }
 $aboutPagePath = Join-Path $projectRoot "entry\src\main\ets\pages\AboutPage.ets"
@@ -80,7 +105,8 @@ $aboutPage = if (Test-Path -LiteralPath $aboutPagePath) { Get-Content -LiteralPa
 $forwardPage = Get-Content -LiteralPath (Join-Path $projectRoot "entry\src\main\ets\pages\PortForwardPage.ets") -Raw
 $fullscreenPageNames = @(
   "Index", "ConnectionEditPage", "ConnectionGroupPage", "SavedHostsPage", "AuditLogPage", "ConnectionHistoryPage", "ConnectionImportExportPage", "TerminalPage",
-  "SftpPage", "PortForwardPage", "SettingsPage", "ToolboxPage", "TerminalSettingsPage", "AboutPage"
+  "SftpPage", "PortForwardPage", "SettingsPage", "ToolboxPage", "TerminalSettingsPage", "AboutPage",
+  "LocalTerminalPage", "CredentialManagerPage", "RedisClientPage", "OpsNotesPage"
 )
 $fullscreenPagesHaveAvoidance = $true
 foreach ($pageName in $fullscreenPageNames) {
@@ -182,6 +208,46 @@ $checks += @(
   [PSCustomObject]@{ Name = "terminal-styled-ui"; Pass = $terminalPage.Contains("TerminalRenderRun") -and $terminalPage.Contains("Span(run.text)") -and $terminalPage.Contains("backgroundColor(Color.Transparent)") -and $terminalPage.Contains("run.cursor") -and $terminalPage.Contains("copyOption") },
   [PSCustomObject]@{ Name = "terminal-pty-resize"; Pass = $terminalPage.Contains("updateTerminalSize") -and $terminalManager.Contains("NativeSshCore.resize") },
   [PSCustomObject]@{ Name = "terminal-application-modes"; Pass = $terminalPage.Contains("isApplicationCursorKeysEnabled") -and $terminalEmulator.Contains("isBracketedPasteEnabled") },
+  [PSCustomObject]@{ Name = "no-user-visible-placeholder-actions"; Pass =
+    -not $indexPage.Contains("connections.lanPendingToast") -and
+    -not $indexPage.Contains("connections.localTerminalToast") -and
+    -not $indexPage.Contains("workbench.keysToast") -and
+    -not $indexPage.Contains("workbench.redisToast") -and
+    -not $indexPage.Contains("workbench.filesToast") -and
+    -not $indexPage.Contains("workbench.lanToast") -and
+    -not $indexPage.Contains("workbench.notesToast") -and
+    -not $toolboxPage.Contains("toolbox.pending") -and
+    -not $aboutPage.Contains("about.pending") -and
+    -not $settingsPage.Contains("terminalSettings.fontPickerPending") },
+  [PSCustomObject]@{ Name = "completed-workbench-routes"; Pass =
+    $mainPages.Contains('"pages/LocalTerminalPage"') -and
+    $mainPages.Contains('"pages/CredentialManagerPage"') -and
+    $mainPages.Contains('"pages/RedisClientPage"') -and
+    $mainPages.Contains('"pages/OpsNotesPage"') -and
+    $indexPage.Contains("pages/CredentialManagerPage") -and
+    $indexPage.Contains("pages/RedisClientPage") -and
+    $indexPage.Contains("pages/OpsNotesPage") },
+  [PSCustomObject]@{ Name = "toolbox-route-params-null-safe"; Pass =
+    $toolboxPage.Contains("rawParams === undefined || rawParams === null") -and
+    $indexPage.Contains("router.pushUrl({ url: 'pages/ToolboxPage' })") },
+  [PSCustomObject]@{ Name = "dedicated-lan-features"; Pass =
+    $mainPages.Contains('"pages/LanDiscoveryPage"') -and
+    $mainPages.Contains('"pages/LanTransferPage"') -and
+    $indexPage.Contains("pages/LanDiscoveryPage") -and
+    $indexPage.Contains("pages/LanTransferPage") -and
+    -not $indexPage.Contains("openToolKey: 'toolbox.topology'") },
+  [PSCustomObject]@{ Name = "toolbox-compact-runner-after-tools"; Pass =
+    $toolboxPage.Contains(".width('15%')") -and
+    $toolboxPage.IndexOf("this.ToolSection(this.selectedCategory)") -lt $toolboxPage.LastIndexOf("this.ToolRunner()") },
+  [PSCustomObject]@{ Name = "ipv4-ipv6-mode-wired"; Pass =
+    $connectionEditPage.Contains("IP_MODE_IPV4") -and
+    $connectionEditPage.Contains("IP_MODE_IPV6") -and
+    $realCore.Contains('profile.ipMode = JsonString(json, "ipMode", "auto")') -and
+    $realCore.Contains('ipMode == "ipv4" ? AF_INET') },
+  [PSCustomObject]@{ Name = "post-connect-script-wired"; Pass =
+    $connectionEditPage.Contains("profile.postConnectScript") -and
+    $terminalManager.Contains("profile.postConnectScript.replace") -and
+    $terminalManager.Contains("NativeSshCore.write(channelId, script)") },
   [PSCustomObject]@{ Name = "connection-filter-ui"; Pass = $indexPage.Contains("searchKeyword") -and $indexPage.Contains("favoriteOnly") -and $indexPage.Contains("SORT_FAVORITE_FIRST") },
   [PSCustomObject]@{ Name = "connection-search-highlight"; Pass = $indexPage.Contains("HighlightedText") -and $indexPage.Contains("matchedField") -and $indexPage.Contains("textBackgroundStyle") },
   [PSCustomObject]@{ Name = "connection-bulk-actions"; Pass = $indexPage.Contains("bulkMode") -and $indexPage.Contains("applyBulkFavorite") -and $indexPage.Contains("applyBulkGroup") -and $indexPage.Contains("removeSelectedProfiles") },
@@ -208,7 +274,7 @@ $checks += @(
   [PSCustomObject]@{ Name = "connection-group-route"; Pass = $mainPages.Contains('"pages/ConnectionGroupPage"') },
   [PSCustomObject]@{ Name = "connection-group-docs"; Pass = $allDocs.Contains("ConnectionGroupPage") -and $allDocs.Contains("CONNECTION_GROUP_TEST.md") -and $allDocs.Contains("BUILD_READY.md") },
   [PSCustomObject]@{ Name = "toolbox-page-route"; Pass = (Test-Path -LiteralPath $toolboxPagePath) -and $mainPages.Contains('"pages/ToolboxPage"') -and $indexPage.Contains("pages/ToolboxPage") },
-  [PSCustomObject]@{ Name = "toolbox-proicons-rawfiles"; Pass = $toolboxPage.Contains("settings_network.svg") -and $toolboxPage.Contains("settings_palette.svg") -and -not $toolboxPage.Contains("<svg") },
+  [PSCustomObject]@{ Name = "toolbox-unified-line-icons"; Pass = $toolboxPage.Contains("settings_network.svg") -and $toolboxPage.Contains("settings_palette.svg") -and -not $toolboxPage.Contains("mc_topology.svg") -and -not $toolboxPage.Contains("<svg") },
   [PSCustomObject]@{ Name = "toolbox-pure-utilities"; Pass = $toolboxPage.Contains("formatJson") -and $toolboxPage.Contains("base64Encode") -and $toolboxPage.Contains("hashText") -and $toolboxPage.Contains("analyzeText") -and $toolboxPage.Contains("convertColor") -and $toolboxPage.Contains("convertUnit") -and $toolboxPage.Contains("showSystemInfo") },
   [PSCustomObject]@{ Name = "toolbox-network-utilities"; Pass = $toolboxPage.Contains("@ohos.net.socket") -and $toolboxPage.Contains("@ohos.net.connection") -and $toolboxPage.Contains("@ohos.net.http") -and $toolboxPage.Contains("runPortScan") -and $toolboxPage.Contains("runConnectivityTest") -and $toolboxPage.Contains("runSpeedTest") -and $toolboxPage.Contains("runUploadTest") -and $toolboxPage.Contains("analyzeNginxConfig") -and $toolboxPage.Contains("replace(/\{/g, '{\n')") -and $toolboxPage.Contains("proxy_pass") },
   [PSCustomObject]@{ Name = "toolbox-upload-speed"; Pass = $toolboxPage.Contains("http.RequestMethod.POST") -and $toolboxPage.Contains("buildUploadPayload") -and $toolboxPage.Contains("toolbox.uploadTest") -and $i18n.Contains("toolbox.uploadedBytes") },
@@ -230,6 +296,8 @@ $checks += @(
   [PSCustomObject]@{ Name = "theme-language-storage"; Pass = (Test-Path -LiteralPath $appSettingsPath) -and $appSettings.Contains("@ohos.data.preferences") -and $appSettings.Contains("APP_THEME_KEY") -and $appSettings.Contains("APP_LANGUAGE_KEY") -and $entryAbility.Contains("AppSettingsRepository.initialize") },
   [PSCustomObject]@{ Name = "language-system-follow"; Pass = $appSettings.Contains("@ohos.i18n") -and $appSettings.Contains("LANG_SYSTEM") -and $appSettings.Contains("getFirstPreferredLanguage") -and $appSettings.Contains("getPreferredLanguageList") -and $appSettings.Contains("resolveEffectiveLanguage") -and $i18n.Contains("resolveEffectiveLanguage(language)") -and $i18n.Contains("settings.languageSystemSub") -and $indexPage.Contains("LANG_SYSTEM") -and $indexPage.Contains("languageSummaryText") -and $settingsPage.Contains("LANG_SYSTEM") },
   [PSCustomObject]@{ Name = "theme-palettes"; Pass = (Test-Path -LiteralPath $appThemePath) -and $appTheme.Contains("pageBg") -and $appTheme.Contains("cardBg") -and $appTheme.Contains("#171A1E") -and $appTheme.Contains("#F0F4FA") -and $indexPage.Contains("AppTheme") -and $settingsPage.Contains("AppTheme") },
+  [PSCustomObject]@{ Name = "theme-readable-semantic-text"; Pass = $appTheme.Contains("dangerText") -and $appTheme.Contains("warningText") -and $appTheme.Contains("successText") -and $appTheme.Contains("infoText") -and $appTheme.Contains("purpleText") -and $appTheme.Contains("cyanText") -and $appTheme.Contains("roseText") -and -not $unsafeThemeTextColor },
+  [PSCustomObject]@{ Name = "page-cards-top-aligned"; Pass = -not $verticallyCenteredPageRoot -and $indexPage.Contains("Blank().height(this.contentTopInset())") },
   [PSCustomObject]@{ Name = "theme-glass-chrome"; Pass = $appTheme.Contains("bottomNavBg") -and $appTheme.Contains("#20000000") -and $appTheme.Contains("#30FFFFFF") -and $indexPage.Contains("HeaderOverlay") -and $indexPage.Contains("BottomNavigation") -and $indexPage.Contains("linearGradient") -and $indexPage.Contains("#BB171A1E") -and $indexPage.Contains("#00F0F4FA") -and $indexPage.Contains("backgroundBlurStyle") -and $indexPage.Contains("bottomNavBottomInset") },
   [PSCustomObject]@{ Name = "header-compact-spacing"; Pass = $indexPage.Contains("headerStatusInset") -and $indexPage.Contains("return Math.max(24, this.avoidStatusBarHeight - 18)") -and $indexPage.Contains("return this.headerStatusInset() + 96") -and $indexPage.Contains("return Math.max(80, this.headerOverlayHeight() - 40)") -and $indexPage.Contains(".height(92)") -and $indexPage.Contains(".height(80)") },
   [PSCustomObject]@{ Name = "i18n-zh-en"; Pass = (Test-Path -LiteralPath $i18nPath) -and $i18n.Contains("const ZH_TEXT") -and $i18n.Contains("const EN_TEXT") -and $i18n.Contains("tab.workbench") -and $i18n.Contains("toolbox.title") },
@@ -241,9 +309,23 @@ $checks += @(
   [PSCustomObject]@{ Name = "cleanup-workflow-guard"; Pass = $cleanupWorkflow.Contains("DELETE_ALL_RELEASES") -and $cleanupWorkflow.Contains("permissions:") -and $cleanupWorkflow.Contains("actions: write") -and $cleanupWorkflow.Contains("gh release delete") -and $cleanupWorkflow.Contains("CURRENT_RUN_ID") },
   [PSCustomObject]@{ Name = "theme-i18n-primary-pages"; Pass = $themeI18nPrimaryPagesCovered -and $i18n.Contains("terminal.title") -and $i18n.Contains("sftp.title") -and $i18n.Contains("forward.title") -and $i18n.Contains("edit.titleNew") },
   [PSCustomObject]@{ Name = "theme-i18n-secondary-pages"; Pass = $themeI18nSecondaryPagesCovered -and $i18n.Contains("audit.title") -and $i18n.Contains("groups.title") -and $i18n.Contains("import.title") -and $i18n.Contains("history.title") -and $i18n.Contains("about.title") -and $i18n.Contains("terminalSettings.title") },
-  [PSCustomObject]@{ Name = "proicons-policy"; Pass = Test-Path -LiteralPath (Join-Path $projectRoot "docs\PROICONS_ICONS.md") },
-  [PSCustomObject]@{ Name = "proicons-launcher"; Pass = $app.Contains('"icon": "$media:app_icon_proicons"') -and (Test-Path -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\base\media\app_icon_proicons.svg")) },
-  [PSCustomObject]@{ Name = "proicons-bottom-tabs"; Pass = $indexPage.Contains("settings_tune.svg") -and $indexPage.Contains("settings_network.svg") -and $indexPage.Contains("settings_monitor.svg") -and $indexPage.Contains("settings_display.svg") },
+  [PSCustomObject]@{ Name = "icon-source-policy"; Pass = (Test-Path -LiteralPath (Join-Path $projectRoot "docs\PROICONS_ICONS.md")) -and (Get-Content -LiteralPath (Join-Path $projectRoot "docs\PROICONS_ICONS.md") -Raw).Contains("Iconoir") },
+  [PSCustomObject]@{ Name = "iconoir-launcher"; Pass = $app.Contains('"icon": "$media:app_icon_iconoir"') -and (Test-Path -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\base\media\app_icon_iconoir.svg")) },
+  [PSCustomObject]@{ Name = "iconoir-assets-valid"; Pass = $iconoirIconsValid -and -not (Get-ChildItem -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\rawfile") -Filter "mc_*.svg" -File -ErrorAction SilentlyContinue) },
+  [PSCustomObject]@{ Name = "svg-repo-monitor-actions"; Pass = $svgRepoActionsValid -and $indexPage.Contains("sr_plug.svg") -and $indexPage.Contains("sr_plug_disconnected.svg") -and $indexPage.Contains("sr_add.svg") -and $indexPage.Contains("sr_switch.svg") -and -not $indexPage.Contains("monitor_connect.svg") -and -not $indexPage.Contains("monitor_disconnect.svg") },
+  [PSCustomObject]@{ Name = "icon-color-preference"; Pass = $appSettings.Contains("ICON_COLOR_MODE_KEY") -and $appSettings.Contains("setIconColorMode") -and $indexPage.Contains("SettingsIconColorRow") -and $settingsPage.Contains("IconColorRow") -and $i18n.Contains("settings.iconColorful") },
+  [PSCustomObject]@{ Name = "icon-transparent-stroke-color"; Pass = $indexPage.Contains("this.iconFilter(color)") -and -not $indexPage.Contains("createIconColorFilter('#FFFFFF')") -and -not $indexPage.Contains(".backgroundColor(color)") -and $settingsPage.Contains("this.iconFilter(color)") -and -not $settingsPage.Contains(".backgroundColor(color)") -and $toolboxPage.Contains("createIconColorFilter(item.color)") -and -not $toolboxPage.Contains(".backgroundColor(item.bgColor)") -and -not $terminalSettingsPage.Contains(".backgroundColor(color)") -and -not $importExportPage.Contains(".backgroundColor(color)") },
+  [PSCustomObject]@{ Name = "icon-color-live-refresh"; Pass = $indexPage.Contains("createIconColorFilter(color, this.iconColorMode)") -and $settingsPage.Contains("createIconColorFilter(color, this.iconColorMode)") -and $indexPage.Contains("this.tabIconFilter(index)") -and $indexPage.Contains("inverseColor") -and $indexPage.Contains("IconColorPickerPopup") -and $settingsPage.Contains("IconColorPickerPopup") },
+  [PSCustomObject]@{ Name = "connections-varied-icon-colors"; Pass = $indexPage.Contains("connections.sshHostSub'), iconDefaultColor(0)") -and $indexPage.Contains("connections.savedHostsSub'), iconDefaultColor(1)") -and $indexPage.Contains("connections.groupsSub'), iconDefaultColor(2)") -and $indexPage.Contains("connections.lanSub'), iconDefaultColor(4)") -and $indexPage.Contains("iconDefaultColor(index + 1)") },
+  [PSCustomObject]@{ Name = "monitor-dynamic-percent-scale"; Pass = $indexPage.Contains("monitorPercentScale(profileId)") -and $indexPage.Contains("observed * 0.12") -and $indexPage.Contains("Math.ceil(padded / 10) * 10") -and $indexPage.Contains("monitorPercentScaleLabel(profileId, 0.75)") -and -not $indexPage.Contains("Text('100%').fontSize(8)") },
+  [PSCustomObject]@{ Name = "dynamic-app-icon-daily-color"; Pass = (Test-Path -LiteralPath (Join-Path $projectRoot "entry\src\main\ets\common\DynamicAppIconManager.ets")) -and $entryAbility.Contains("DynamicAppIconManager.apply") -and $appSettings.Contains("currentIconColorMode") -and $appSettings.Contains("DynamicAppIconManager.apply(next)") -and $allDocs.Contains("AppGalleryKit.appInfoManager.queryDynamicIcons") -and (Get-ChildItem -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\base\media") -Filter "app_icon_dynamic_*.svg" -File).Count -eq 7 },
+  [PSCustomObject]@{ Name = "unified-line-bottom-tabs"; Pass = $indexPage.Contains("settings_tune.svg") -and $indexPage.Contains("settings_network.svg") -and $indexPage.Contains("settings_monitor.svg") -and $indexPage.Contains("settings_display.svg") -and -not $indexPage.Contains("mc_topology.svg") },
+  [PSCustomObject]@{ Name = "toolbox-dedicated-icons"; Pass = $toolboxPage.Contains("settings_timer.svg") -and $toolboxPage.Contains("settings_display.svg") -and $toolboxPage.Contains("settings_remark.svg") -and $toolboxPage.Contains("createIconColorFilter(item.color)") },
+  [PSCustomObject]@{ Name = "toolbox-compact-icon-grid"; Pass = $toolboxPage.Contains(".width('15%')") -and $toolboxPage.Contains(".height(46)") -and $toolboxPage.Contains("this.activeToolKey === item.titleKey ? 1 : 0") -and -not $toolboxPage.Contains("Text(this.t(item.titleKey))") },
+  [PSCustomObject]@{ Name = "toolbox-semantic-visual-results"; Pass = $toolboxPage.Contains("TopologyDiagram") -and $toolboxPage.Contains("PortResultGrid") -and $toolboxPage.Contains("SpeedDashboard") -and $toolboxPage.Contains("StructuredOutput") -and $toolboxPage.Contains("colorPreviewValue") -and $allDocs.Contains("工具箱逻辑与呈现审计") },
+  [PSCustomObject]@{ Name = "toolbox-visual-hierarchy"; Pass = $toolboxPage.Contains("activeToolSubtitle") -and $toolboxPage.Contains("PanelLabel") -and $toolboxPage.Contains("RawDetailsPanel") -and $toolboxPage.Contains("showToolDetails") -and $i18n.Contains("toolbox.visualResult") },
+  [PSCustomObject]@{ Name = "standalone-page-varied-icons"; Pass = $savedHostsPage.Contains("iconDefaultColor(index)") -and $historyPage.Contains("iconDefaultColor(index)") -and $sftpPage.Contains("entry.type === 'dir'") -and $sftpPage.Contains("iconDefaultColor(1)") },
+  [PSCustomObject]@{ Name = "unified-soft-blue-buttons"; Pass = $toolboxPage.Contains(".backgroundColor(this.buttonSoftBg())") -and $sftpPage.Contains("AppTheme.controlBg(this.themeMode)") -and $terminalPage.Contains("AppTheme.controlBg(this.themeMode)") },
   [PSCustomObject]@{ Name = "fullscreen-window-avoidance"; Pass = $entryAbility.Contains("setWindowLayoutFullScreen(true)") -and $entryAbility.Contains("getWindowAvoidArea") -and $entryAbility.Contains("avoidStatusBarHeight") -and ($indexPage.Contains("avoidNavigationBarHeight + 72") -or ($indexPage.Contains("contentBottomInset") -and $indexPage.Contains("bottomNavBottomInset") -and $indexPage.Contains("avoidNavigationBarHeight + 96"))) -and $fullscreenPagesHaveAvoidance },
   [PSCustomObject]@{ Name = "no-old-custom-tab-icons"; Pass = -not (Get-ChildItem -LiteralPath (Join-Path $projectRoot "entry\src\main\resources\rawfile") -Filter "tab_*.svg" -File -ErrorAction SilentlyContinue) },
   [PSCustomObject]@{ Name = "no-character-ui-icons"; Pass = -not $hasForbiddenCharacterIcon },
@@ -266,7 +348,7 @@ $lines = @(
   "- Checks: $($checks.Count)",
   "- PASS: $passPerRound",
   "- FAIL: $($failed.Count)",
-  "- Scope: repository structure, bundle/ABI consistency, Mock boundary, credential hygiene, ProIcons policy, connection grouping, RDB persistence, audit log summary, path policy, generated-file cleanup",
+  "- Scope: repository structure, bundle/ABI consistency, native SSH/SFTP/forwarding wiring, IPv4/IPv6 selection, credential hygiene, user-visible action routing, connection grouping, RDB persistence, audit log summary, path policy, generated-file cleanup",
   ""
 )
 if ($failed.Count -gt 0) {
@@ -274,7 +356,7 @@ if ($failed.Count -gt 0) {
   $lines += ""
   $lines += $failed | ForEach-Object { "- $($_.Name)" }
 } else {
-  $lines += "All static baseline checks passed. This does not claim that real SSH functionality is implemented."
+  $lines += "All static logic and wiring checks passed. Real SSH, SFTP and forwarding are backed by the libssh2 native implementation; device interoperability still requires runtime verification."
 }
 New-Item -ItemType Directory -Path (Split-Path -Parent $reportPath) -Force | Out-Null
 Set-Content -LiteralPath $reportPath -Value $lines -Encoding UTF8

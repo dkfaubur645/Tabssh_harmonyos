@@ -10,7 +10,8 @@ import connection from '@ohos.net.connection';
 import inputMethod from '@ohos.inputMethod';
 import { KeyboardAvoidMode } from '@ohos.arkui.UIContext';
 import { BusinessError } from '@ohos.base';
-import { LANG_EN, LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
+import { LANG_EN, LANG_ZH, TERMINAL_EXTRA_KEYS_KEY, TERMINAL_FONT_FAMILY_KEY, TERMINAL_FONT_SIZE_KEY,
+  THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
 
@@ -32,6 +33,9 @@ struct TerminalPage {
   @StorageLink('avoidKeyboardHeight') avoidKeyboardHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
   @StorageLink('appLanguage') language: string = LANG_ZH;
+  @StorageLink(TERMINAL_FONT_SIZE_KEY) terminalFontSizeMode: string = 'medium';
+  @StorageLink(TERMINAL_FONT_FAMILY_KEY) terminalFontFamily: string = 'monospace';
+  @StorageLink(TERMINAL_EXTRA_KEYS_KEY) terminalExtraKeysEnabled: boolean = true;
   private activeProfile: ConnectionProfile | undefined = undefined;
   private emulator: TerminalEmulator = new TerminalEmulator(80, 24);
   private consumedLength: number = 0;
@@ -74,6 +78,24 @@ struct TerminalPage {
 
   private shellBg(): string {
     return AppTheme.isDark(this.themeMode) ? '#000000' : '#FFFFFF';
+  }
+
+  private terminalFontSize(): number {
+    if (this.terminalFontSizeMode === 'small') return 10.5;
+    if (this.terminalFontSizeMode === 'large') return 13;
+    return 11.5;
+  }
+
+  private terminalLineHeight(): number {
+    if (this.terminalFontSizeMode === 'small') return 12.5;
+    if (this.terminalFontSizeMode === 'large') return 15;
+    return 13.5;
+  }
+
+  private terminalCellWidth(): number {
+    if (this.terminalFontSizeMode === 'small') return 6.3;
+    if (this.terminalFontSizeMode === 'large') return 7.8;
+    return 6.9;
   }
 
   private controlBg(): string {
@@ -645,7 +667,7 @@ struct TerminalPage {
       .padding({ left: 13, right: 13 })
       .fontSize(13)
       .fontWeight(this.modifierActive(modifier) ? FontWeight.Bold : FontWeight.Normal)
-      .fontColor(this.modifierActive(modifier) ? '#FFFFFF' : this.textPrimary())
+      .fontColor(this.modifierActive(modifier) ? '#071B2E' : this.textPrimary())
       .backgroundColor(this.modifierActive(modifier) ? '#E00A84FF' :
         (AppTheme.isDark(this.themeMode) ? '#C0171A1E' : '#C0F0F4FA'))
       .border({ width: this.modifierActive(modifier) ? 2 : 1,
@@ -670,8 +692,9 @@ struct TerminalPage {
     }
     this.terminalStableWidth = width;
     this.terminalStableHeight = Math.max(this.terminalStableHeight, height + this.avoidKeyboardHeight);
-    const columns: number = Math.max(20, Math.min(300, Math.floor(width / 6.9)));
-    const rows: number = Math.max(5, Math.min(120, Math.floor(this.terminalStableHeight / 14.5)));
+    const columns: number = Math.max(20, Math.min(300, Math.floor(width / this.terminalCellWidth())));
+    const rows: number = Math.max(5, Math.min(120, Math.floor(this.terminalStableHeight /
+      (this.terminalLineHeight() + 1))));
     if (columns === this.pendingColumns && rows === this.pendingRows) return;
     this.pendingColumns = columns;
     this.pendingRows = rows;
@@ -736,9 +759,9 @@ struct TerminalPage {
           }
         })
       }
-      .fontFamily('monospace')
-      .fontSize(11.5)
-      .lineHeight(13.5)
+      .fontFamily(this.terminalFontFamily)
+      .fontSize(this.terminalFontSize())
+      .lineHeight(this.terminalLineHeight())
       .letterSpacing(-0.45)
       .copyOption(CopyOptions.LocalDevice)
     }
@@ -782,7 +805,8 @@ struct TerminalPage {
         .width('100%')
         .height('100%')
         .padding({ left: 12, right: 12,
-          top: this.manualScrollBrowsing ? this.avoidStatusBarHeight + 72 : 12, bottom: 66 })
+          top: this.manualScrollBrowsing ? this.avoidStatusBarHeight + 72 : 12,
+          bottom: this.terminalExtraKeysEnabled ? 66 : 12 })
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
             this.terminalTouching = true;
@@ -829,7 +853,8 @@ struct TerminalPage {
 
       Column() {
         Row() {
-          Button(this.t('common.close')).onClick(() => this.closeAndBack())
+          Button(this.t('common.close')).fontColor(AppTheme.controlText(this.themeMode))
+            .backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => this.closeAndBack())
           Column() {
             Text(this.displayTitle())
               .fontSize(20)
@@ -837,16 +862,18 @@ struct TerminalPage {
               .fontColor(this.textPrimary())
             Text(this.status)
               .fontSize(12)
-              .fontColor('#38BDF8')
+              .fontColor(AppTheme.infoText(this.themeMode))
           }
           .alignItems(HorizontalAlign.Start)
           .margin({ left: 12 })
           .layoutWeight(1)
           Button(this.t('terminal.sftp'))
+            .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
             .enabled(this.tabId.length > 0)
             .onClick(() => this.openSftp())
           if (this.canReconnectNow()) {
-            Button(this.t('terminal.reconnectNow')).margin({ left: 6 }).onClick(() => this.reconnectNow())
+            Button(this.t('terminal.reconnectNow')).fontColor(AppTheme.controlText(this.themeMode))
+              .backgroundColor(AppTheme.controlBg(this.themeMode)).margin({ left: 6 }).onClick(() => this.reconnectNow())
           }
         }
         .width('100%')
@@ -855,7 +882,8 @@ struct TerminalPage {
 
         Blank()
 
-        Scroll() {
+        if (this.terminalExtraKeysEnabled) {
+          Scroll() {
           Row({ space: 6 }) {
             this.TerminalModifierKey('Ctrl', 'ctrl')
             this.TerminalModifierKey('Alt', 'alt')
@@ -888,13 +916,14 @@ struct TerminalPage {
             this.TerminalKey('F12', () => this.sendTerminalSpecial('F12'))
           }
           .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+          }
+          .width('100%')
+          .height(54)
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .backgroundColor(Color.Transparent)
+          .padding({ bottom: 4 })
         }
-        .width('100%')
-        .height(54)
-        .scrollable(ScrollDirection.Horizontal)
-        .scrollBar(BarState.Off)
-        .backgroundColor(Color.Transparent)
-        .padding({ bottom: 4 })
       }
       .width('100%')
       .height('100%')

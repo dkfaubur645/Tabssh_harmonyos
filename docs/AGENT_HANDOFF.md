@@ -8,11 +8,11 @@
 
 终端当前可用参数、主题色、IME 焦点、稳定 PTY 高度、自动滚动状态机和已解决故障统一记录在 `TERMINAL_UI_BASELINE.md`。扩展键采用 75% 自定义半透明磨砂，不使用系统 BlurStyle；Ctrl/Alt/Shift 直接读取页面 `@State`，可叠加锁定，字符或特殊键发送后解除。特殊键覆盖 Esc、Tab、Enter、Backspace、Insert、Delete、Home、End、PgUp/PgDn、方向键和 F1–F12。其他项目应引用该文档与 `AppTheme.ets`、`TerminalPage.ets`，不要从早期参考项目复制其键盘自动关闭问题。
 
-本机 `build-profile.json5` 含 DevEco 调试签名路径和口令，只能保留为未提交本地修改；提交/推送必须排除它以及调试截图。最近验证构建为 `0.1.31 (32)`，时间 `2026-08-26 13:33:02`，signed HAP SHA256 `9DC1BB2495FC2264636B178D3BD8DE794F6CFE3D04F96F81EC95EC3E5C047629`，已覆盖安装并启动于 arm64 USB 真机。调试签名产物不是商店发布证据。
+本机 `build-profile.json5` 含 DevEco 调试签名配置，提交前必须确认没有口令或私密路径泄漏。最近验证构建为 `0.2.1`（内部版本代码 `72`，界面不显示），时间 `2026-08-27 10:20:02`，SHA256 `45709A5E1007C872C311012F1E4ACD424701B7A669EC6C79E28BB29FF01D9588`；155/155 项目审计通过。该包已覆盖安装到 arm64 USB 手机，冒烟检查 9/9 通过，前台 PID `59899`，hilog 未筛出异常。本地调试签名产物不是商店发布证据。
 
 ## 当前事实
 
-项目根为 `%VSCODE_ROOT%\10_Tabssh_harmonyos`，GitHub 目标为 `https://github.com/liyan-lucky/Tabssh_harmonyos.git`，默认分支 `main`。实际应用 Bundle 为 `com.open.tabssh`，版本 `0.1.0 / 1`，Native 模块为 `libentry.so`，ABI 配置为 arm64-v8a 与 x86_64。
+项目根为 `%VSCODE_ROOT%\10_Tabssh_harmonyos`，GitHub 目标为 `https://github.com/liyan-lucky/Tabssh_harmonyos.git`，默认分支 `main`。实际应用 Bundle 为 `com.open.tabssh`，当前调试版本 `0.2.1 / 72`，Native 模块为 `libentry.so`，ABI 配置为 arm64-v8a 与 x86_64。
 
 默认无三方库的构建仍是 `native_ssh_mock.cpp`。固定版本 libssh2/OpenSSL/zlib 双架构静态库与 manifest 已构建，真实 Core HAP 已完成双 ABI 验包并在 x86_64 模拟器加载；HostKey/密码认证/PTY/命令/SFTP 列目已有外部服务器证据，SFTP 写操作已有隔离回环端证据；2026-07-01 默认 hdc 目标报告为 `x86_64` / `emulator`，又完成用户提供局域网测试主机的 HostKey 确认、密码认证、PTY 打开、命令输出和连接次数回写验证。RDB-backed 连接仓库、访问日志摘要、访问日志导出/筛选、连接历史、连接导入导出、搜索高亮、批量操作、工作台主机管理入口、已保存主机独立页、连接页最近历史、资料变更刷新令牌、工具箱入口、首批纯 ArkTS 工具、纯 HarmonyOS 网络工具子集、浅色/深色主题和中英双语主壳已编码并随 HAP 构建/安装/冷启动通过；关于、终端设置、连接历史、访问日志、连接分组、连接导入导出、连接编辑、终端、SFTP 和端口转发页已接主题/双语；新增分组和分组变更摘要已通过基础强停重启回显；所有已注册 ArkUI 页面已接全屏避让并通过单台 x86_64 多页抽样。最新 Real HAP SHA256 为 `6284FE2C33689E2588F73831536572BAB7C83403B5C8BDE12B791DAF6D94036B`，大小 `13,276,154` bytes，构建时间 `2026-07-01 10:17:08 +08:00`，已验证工作台主机管理卡片直达已保存主机列表、右侧添加按钮保留原新增主机流程、卡片下方不再显示新增主机/已保存主机/连接历史三行入口且不内联主机目标详情、`SavedHostsPage` 独立页面的标题/搜索/编辑/连接按钮、连接页最近 10 条历史摘要、资料变更单调刷新令牌、第四 Tab 改为“设置”并展开系统设置项、设置 Tab 工具箱入口、连接页不再显示 logo 下方 SSH 横幅、顶部 Logo/标题区 RustDesk 风格半透明紧凑渐变且默认首屏加高一倍、底部 Tab 半透明 Thin blur 胶囊、关于页版本/构建时间、工具箱 JSON/Encoding 面板输出、工具箱网络拓扑、端口扫描、公网 IP HTTP 200 输出、IP 详情全部网络/多网卡枚举、受控子网发现输出、HTTP 下载样本测速、HTTP POST 上传测速、单项 TCP 连通性、ICMP 等价验收、Nginx 摘要/同输入变量展开/include 检出/外部 include 导入展开、QR Version 2-L 矩阵输出、二维码预览、系统 SVG 保存目标写入/回读、设置页 English/Dark 即时刷新、设置 Tab 系统语言跟随点击与强停重启回显、连接历史、连接分组、导入导出、访问日志、终端设置和关于页 English/Dark 层级；最新信息架构证据为 `layout_20260701_091135_home_host_management_single_entry.json`、`layout_20260701_091206_saved_hosts_from_host_management.json` 和 `layout_20260701_091227_add_from_host_management.json`；最新 x86_64 SSH 证据为 `screenshot_20260701_044250_ssh_after_hostkey.jpeg` 和 `screenshot_20260701_044430_ssh_whoami.jpeg`，最新工具箱 ICMP 等价证据为 `screenshot_20260701_045540_toolbox_icmp_equivalent_result.jpeg`；最新首页默认首屏顶栏证据为 `layout_20260701_033648_home_header_double_height.json` 和 `screenshot_20260701_033648_home_header_double_height.jpeg`；最新工具箱上传/Nginx/QR/IP 证据为 `layout_20260630_223018_toolbox_upload_result.json`、`layout_20260630_223018_toolbox_nginx_expanded_result.json`、`layout_20260630_223018_toolbox_qr_matrix_result.json`、`screenshot_20260630_223018_toolbox_qr_matrix_result.jpeg`、`layout_20260701_0926_toolbox_qr_panel.json`、`layout_20260701_0926_toolbox_qr_save_picker.json`、`layout_20260701_0943_toolbox_ip_all_networks.json`、`layout_20260701_095704_toolbox_nginx_include_buttons.json`、`layout_20260701_095727_toolbox_nginx_include_picker.json`、`layout_20260701_095904_toolbox_nginx_picker_documents.json`、`layout_20260701_095928_toolbox_nginx_include_imported_result.json`、`layout_20260701_102127_toolbox_qr_svg_saved_after_patch_top.json` 和 `screenshot_20260701_102143_toolbox_qr_svg_saved_after_patch.jpeg`。完整 xterm、三类转发、HUKS/ASSET、私钥认证、arm64 真机、完整连接管理点击矩阵、导入导出真实文件回读/样本落库、PNG/相册保存、扫码兼容性和进一步美化、主题/语言多页面点击矩阵仍未完成。禁止把源码存在、加载成功、Mock 行为或函数返回写成真实 SSH 已完成。
 
@@ -63,7 +63,7 @@
 - HarmonyOS SDK 包地址只记录变量名，禁止把真实链接写入文档、日志摘要或提交说明。
 - `%VSCODE_ROOT%\99_Temp` 是多项目共享目录，只能使用 `docs/WORKSPACE_PATHS.md` 列明且明确归属本项目的可再生目录。
 - 不在仓库根保留 `.hvigor`、`.cxx`、build、崩溃转储、IDE/AI 工具缓存或散落日志。
-- 应用图标只能使用 ProIcons 官网或 `docs/PROICONS_ICONS.md` 登记的 ProIcons 资产，优先彩色配色版本，禁止新增自绘 SVG、Emoji 或字符图标。
+- 应用图标只能使用 `docs/PROICONS_ICONS.md` 登记的 Iconoir regular 资产，禁止新增自绘 SVG、混用图标库、Emoji 或字符图标；统一使用 stroke `colorFilter`，并遵守默认多彩/单色覆盖偏好。
 
 ## 文档同步规则
 

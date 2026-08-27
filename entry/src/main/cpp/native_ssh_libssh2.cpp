@@ -51,6 +51,7 @@ struct ProfileConfig {
     std::string privateKeyPath;
     std::string privateKeyPassphrase;
     std::string terminalType = "xterm-256color";
+    std::string ipMode = "auto";
     std::string expectedHostKey;
     int32_t keepAliveSeconds = 60;
     int32_t timeoutMilliseconds = 15000;
@@ -279,6 +280,7 @@ ProfileConfig ParseProfile(std::string& json)
     profile.privateKeyPath = JsonString(json, "privateKeyPath");
     profile.privateKeyPassphrase = JsonString(json, "privateKeyPassphrase");
     profile.terminalType = JsonString(json, "terminalType", "xterm-256color");
+    profile.ipMode = JsonString(json, "ipMode", "auto");
     profile.expectedHostKey = JsonString(json, "hostKeyFingerprint");
     profile.keepAliveSeconds = std::max(0, JsonInt(json, "keepAliveSeconds", 60));
     profile.timeoutMilliseconds = std::max(1000, JsonInt(json, "timeoutMilliseconds", 15000));
@@ -363,7 +365,8 @@ std::string SessionError(LIBSSH2_SESSION* session, const std::string& fallback)
     return fallback;
 }
 
-int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds, std::string& error)
+int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds,
+    const std::string& ipMode, std::string& error)
 {
     const std::string normalizedHost = NormalizeSshHost(host);
     if (normalizedHost.empty()) {
@@ -371,7 +374,7 @@ int ConnectTcp(const std::string& host, int32_t port, int timeoutMilliseconds, s
         return -1;
     }
     addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
+    hints.ai_family = ipMode == "ipv4" ? AF_INET : (ipMode == "ipv6" ? AF_INET6 : AF_UNSPEC);
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
     addrinfo* addresses = nullptr;
@@ -537,7 +540,8 @@ NativeResult EnsureHandshake(SessionState& state)
 {
     if (state.handshakeComplete) return {true, 0, "handshake complete", ""};
     std::string socketError;
-    state.socketFd = ConnectTcp(state.profile.host, state.profile.port, state.profile.timeoutMilliseconds, socketError);
+    state.socketFd = ConnectTcp(state.profile.host, state.profile.port, state.profile.timeoutMilliseconds,
+        state.profile.ipMode, socketError);
     if (state.socketFd < 0) return {false, kTimeout, socketError, ""};
     state.session = libssh2_session_init_ex(nullptr, nullptr, nullptr, nullptr);
     if (state.session == nullptr) {
@@ -1116,7 +1120,7 @@ void RemoteForwardWorker(const std::shared_ptr<ForwardState>& state)
         }
         if (!StartConnectionWorker(state, [state, channel]() {
             std::string socketError;
-            int client = ConnectTcp(state->targetHost, state->targetPort, 5000, socketError);
+            int client = ConnectTcp(state->targetHost, state->targetPort, 5000, "auto", socketError);
             if (client < 0) {
                 CloseForwardChannel(state, channel);
                 return;

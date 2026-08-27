@@ -4,10 +4,12 @@ import display from '@ohos.display';
 import { TerminalSessionManager } from '../common/services/TerminalSessionManager';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { AppSettingsRepository, THEME_DARK } from '../common/AppSettings';
+import { DynamicAppIconManager } from '../common/DynamicAppIconManager';
 
 export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     AppSettingsRepository.initialize(this.context);
+    DynamicAppIconManager.apply(AppSettingsRepository.currentIconColorMode());
     AppStorage.setOrCreate<number>('profileRefreshToken', new Date().getTime());
     AppStorage.setOrCreate<number>('avoidKeyboardHeight', 0);
     windowStage.getMainWindow()

@@ -68,6 +68,10 @@ function Add-Result([string]$Name, [bool]$Pass, [string]$Detail) {
   Write-Host "[$mark] $Name - $Detail"
 }
 
+function Test-HdcTransport([object]$Result) {
+  return $Result.ExitCode -eq 0 -and $Result.Output -notmatch "\[Fail\]|Not match target|\[Empty\]"
+}
+
 function Invoke-Hdc([string]$Name, [string[]]$Arguments, [switch]$AllowFail) {
   $fullArgs = New-Object System.Collections.Generic.List[string]
   if (-not [string]::IsNullOrWhiteSpace($DeviceId)) {
@@ -87,7 +91,7 @@ function Invoke-Hdc([string]$Name, [string[]]$Arguments, [switch]$AllowFail) {
 
 try {
   $targets = Invoke-Hdc "list-targets" @("list", "targets")
-  Add-Result "hdc-targets" ($targets.Output.Trim().Length -gt 0) "targets listed"
+  Add-Result "hdc-targets" ((Test-HdcTransport $targets) -and $targets.Output.Trim().Length -gt 0) "targets listed"
 
   $hapHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $HapPath).Hash
   $hapItem = Get-Item -LiteralPath $HapPath
@@ -104,33 +108,37 @@ try {
   }
 
   $install = Invoke-Hdc "install" @("install", "-r", $HapPath)
-  $installOk = $install.Output -match "success|finished|install bundle successfully"
+  $installOk = (Test-HdcTransport $install) -and $install.Output -match "success|finished|install bundle successfully"
   Add-Result "install" $installOk "install command completed; inspect raw log for exact device wording"
 
   $bundleDump = Invoke-Hdc "bundle-dump" @("shell", "bm", "dump", "-n", $BundleName) -AllowFail
-  Add-Result "bundle-dump" ($bundleDump.ExitCode -eq 0 -and $bundleDump.Output.Length -gt 0) "bundle dump attempted"
+  Add-Result "bundle-dump" ((Test-HdcTransport $bundleDump) -and $bundleDump.Output.Length -gt 0) "bundle dump attempted"
 
   if (-not $NoLaunch) {
     $start = Invoke-Hdc "ability-start" @("shell", "aa", "start", "-a", $AbilityName, "-b", $BundleName) -AllowFail
-    Add-Result "ability-start" ($start.ExitCode -eq 0 -or $start.Output -match "start ability successfully|success") "start attempted"
+    Add-Result "ability-start" ((Test-HdcTransport $start) -and ($start.Output -match "start ability successfully|success")) "start attempted"
     Start-Sleep -Seconds 2
   } else {
     Add-Result "ability-start" $true "skipped by -NoLaunch"
   }
 
-  $pidResult = Invoke-Hdc "pidof" @("shell", "pidof", $BundleName) -AllowFail
-  $pidText = $pidResult.Output.Trim()
-  $pidDetail = if ($pidText.Length -gt 0) { "pid: $pidText" } else { "pid unavailable" }
-  Add-Result "pidof" ($pidResult.ExitCode -eq 0 -and $pidText.Length -gt 0) $pidDetail
+  if (-not $NoLaunch) {
+    $pidResult = Invoke-Hdc "pidof" @("shell", "pidof", $BundleName) -AllowFail
+    $pidText = $pidResult.Output.Trim()
+    $pidDetail = if ($pidText.Length -gt 0) { "pid: $pidText" } else { "pid unavailable" }
+    Add-Result "pidof" ((Test-HdcTransport $pidResult) -and $pidText -match "^\d+(\s+\d+)*$") $pidDetail
+  } else {
+    Add-Result "pidof" $true "skipped by -NoLaunch"
+  }
 
   $hilog = Invoke-Hdc "hilog-tail" @("shell", "hilog", "-x", "-t", "200", "-m", "1000") -AllowFail
   $filtered = ($hilog.Output -split "`n") | Where-Object { $_ -match "com\.open\.tabssh|OpenTabSsh|FATAL|Fatal|cppcrash|jscrash|appfreeze|APP_INPUT_BLOCK" }
   $filteredPath = Join-Path $ReportRoot "hilog_filtered_$stamp.log"
   Set-Content -LiteralPath $filteredPath -Value $filtered -Encoding UTF8
-  Add-Result "hilog-filter" $true ("filtered lines: {0}; file: {1}" -f @($filtered).Count, $filteredPath)
+  Add-Result "hilog-filter" (Test-HdcTransport $hilog) ("filtered lines: {0}; file: {1}" -f @($filtered).Count, $filteredPath)
 
   $faultList = Invoke-Hdc "faultlogger-list" @("shell", "ls", "/data/log/faultlog/faultlogger") -AllowFail
-  Add-Result "faultlogger-list" $true ("exitCode: {0}; unavailable may be normal on locked devices" -f $faultList.ExitCode)
+  Add-Result "faultlogger-list" (Test-HdcTransport $faultList) ("exitCode: {0}; unavailable may be normal on locked devices" -f $faultList.ExitCode)
 } finally {
   $failed = @($results | Where-Object { -not $_.Pass })
   $lines = @(

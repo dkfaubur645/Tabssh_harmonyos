@@ -73,6 +73,17 @@ class TerminalSessionManagerImpl {
     ProfileRepository.recordConnectSuccess(current.profileId);
     const initialRead: NativeJsonResult = await NativeSshCore.read(channelId);
     this.applyReadResult(current, initialRead);
+    const profile: ConnectionProfile | undefined = ProfileRepository.getWithCredentials(current.profileId);
+    if (current.connected && profile !== undefined && profile.postConnectScript.trim().length > 0) {
+      const script: string = profile.postConnectScript.replace(/\r?\n/g, '\r') + '\r';
+      const scriptResult: NativeJsonResult = await NativeSshCore.write(channelId, script);
+      if (!scriptResult.ok) {
+        this.markConnectionLost(current, scriptResult.message);
+        return current;
+      }
+      const scriptRead: NativeJsonResult = await NativeSshCore.read(channelId);
+      this.applyReadResult(current, scriptRead);
+    }
     return current;
   }
 

@@ -1,7 +1,9 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import common from '@ohos.app.ability.common';
 import window from '@ohos.window';
+import fs from '@ohos.file.fs';
+import drawing from '@ohos.graphics.drawing';
 import { ConnectionProfile } from '../common/models/ConnectionProfile';
 import {
   ConnectionGroup,
@@ -16,21 +18,29 @@ import {
 } from '../common/models/ConnectionGroup';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { NativeJsonResult, NativeSshCore } from '../common/native/NativeSshCore';
-import { createIconColorFilter } from '../common/IconUtils';
+import { createIconColorFilter, iconDefaultColor } from '../common/IconUtils';
 import { OptionLayout } from '../common/OptionLayout';
 import { AUDIT_BULK_ACTION } from '../common/models/ConnectionAuditLog';
 import { AppTheme } from '../common/AppTheme';
 import {
   AppSettingsRepository,
+  AUTO_COMPRESS_KEY,
+  AUTO_SAVE_KEY,
   DEBUG_KEEP_SCREEN_ON_KEY,
+  ICON_COLORFUL,
+  ICON_COLOR_MODE_KEY,
   LANG_EN,
   LANG_SYSTEM,
   LANG_ZH,
+  MAX_FILE_SIZE_KEY,
+  TERMINAL_FONT_FAMILY_KEY,
+  TERMINAL_FONT_SIZE_KEY,
+  TERMINAL_EXTRA_KEYS_KEY,
   THEME_DARK,
   THEME_LIGHT
 } from '../common/AppSettings';
 import { I18n } from '../common/I18n';
-import { APP_VERSION_CODE, APP_VERSION_NAME, BUILD_TIME } from '../common/BuildInfo';
+import { APP_VERSION_NAME, BUILD_TIME } from '../common/BuildInfo';
 
 interface WorkbenchAction {
   titleKey: string;
@@ -68,25 +78,32 @@ struct Index {
   @State selectedGroupId: string = '';
   @State bulkMode: boolean = false;
   @State selectedProfileIds: string[] = [];
-  @State autoSave: boolean = true;
-  @State autoCompress: boolean = false;
   @State monitorStatuses: Record<string, string> = {};
   @State monitorDetails: Record<string, string> = {};
   @State monitoringProfileIds: string[] = [];
   @State monitoredProfileIds: string[] = [];
   @State monitorHistories: Record<string, string> = {};
   @State showMonitorPicker: boolean = false;
+  @State showIconColorPicker: boolean = false;
   @State currentMonitorProfileId: string = '';
   @State monitorRenderToken: number = 0;
   @State currentMonitorDetailText: string = '';
   @State currentMonitorHistoryText: string = '';
   @State currentMonitorStatusText: string = '';
   @State monitorLastUpdatedAt: number = 0;
+  @State storageSummary: string = '';
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
+  @StorageLink(ICON_COLOR_MODE_KEY) iconColorMode: string = ICON_COLORFUL;
   @StorageLink('appLanguage') language: string = LANG_ZH;
   @StorageLink(DEBUG_KEEP_SCREEN_ON_KEY) debugKeepScreenOn: boolean = true;
+  @StorageLink(AUTO_SAVE_KEY) autoSave: boolean = true;
+  @StorageLink(AUTO_COMPRESS_KEY) autoCompress: boolean = false;
+  @StorageLink(MAX_FILE_SIZE_KEY) maxFileSizeMb: number = 100;
+  @StorageLink(TERMINAL_FONT_SIZE_KEY) terminalFontSizeMode: string = 'medium';
+  @StorageLink(TERMINAL_FONT_FAMILY_KEY) terminalFontFamily: string = 'monospace';
+  @StorageLink(TERMINAL_EXTRA_KEYS_KEY) terminalExtraKeysEnabled: boolean = true;
   @StorageLink('profileRefreshToken')
   @Watch('onProfileRefreshTokenChanged')
   profileRefreshToken: number = 0;
@@ -101,6 +118,120 @@ struct Index {
       if (this.monitorStatuses[key] === this.t('monitor.sshOnline')) count++;
     });
     return count;
+  }
+
+  private terminalFontSizeLabel(): string {
+    if (this.terminalFontSizeMode === 'small') return this.t('common.small');
+    if (this.terminalFontSizeMode === 'large') return this.t('common.large');
+    return this.t('common.medium');
+  }
+
+  private cycleTerminalFontSize(): void {
+    const next: string = this.terminalFontSizeMode === 'small' ? 'medium' :
+      (this.terminalFontSizeMode === 'medium' ? 'large' : 'small');
+    this.terminalFontSizeMode = next;
+    AppSettingsRepository.setTerminalFontSize(next);
+  }
+
+  private cycleTerminalFontFamily(): void {
+    const next: string = this.terminalFontFamily === 'monospace' ? 'sans-serif' :
+      (this.terminalFontFamily === 'sans-serif' ? 'serif' : 'monospace');
+    this.terminalFontFamily = next;
+    AppSettingsRepository.setTerminalFontFamily(next);
+  }
+
+  private toggleTerminalExtraKeys(): void {
+    this.terminalExtraKeysEnabled = !this.terminalExtraKeysEnabled;
+    AppSettingsRepository.setTerminalExtraKeys(this.terminalExtraKeysEnabled);
+  }
+
+  private cycleMaxFileSize(): void {
+    let next: number = 50;
+    if (this.maxFileSizeMb === 50) next = 100;
+    else if (this.maxFileSizeMb === 100) next = 200;
+    else if (this.maxFileSizeMb === 200) next = 500;
+    this.maxFileSizeMb = next;
+    AppSettingsRepository.setMaxFileSize(next);
+  }
+
+  private directorySize(path: string): number {
+    let total: number = 0;
+    try {
+      fs.listFileSync(path).forEach((name: string) => {
+        const child: string = path + '/' + name;
+        try {
+          const stat: fs.Stat = fs.statSync(child);
+          total += stat.isDirectory() ? this.directorySize(child) : stat.size;
+        } catch (error) {
+        }
+      });
+    } catch (error) {
+    }
+    return total;
+  }
+
+  private formatBytes(bytes: number): string {
+    if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(2) + ' MB';
+    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return bytes.toString() + ' B';
+  }
+
+  private refreshStorageSummary(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    const cacheBytes: number = this.directorySize(context.cacheDir);
+    const filesBytes: number = this.directorySize(context.filesDir);
+    this.storageSummary = this.t('settings.cacheUsed') + this.formatBytes(cacheBytes) + ' · ' +
+      this.t('settings.filesUsed') + this.formatBytes(filesBytes);
+  }
+
+  private clearDirectoryContents(path: string): void {
+    try {
+      fs.listFileSync(path).forEach((name: string) => {
+        const child: string = path + '/' + name;
+        try {
+          const stat: fs.Stat = fs.statSync(child);
+          if (stat.isDirectory()) {
+            this.clearDirectoryContents(child);
+            fs.rmdirSync(child);
+          } else {
+            fs.unlinkSync(child);
+          }
+        } catch (error) {
+        }
+      });
+    } catch (error) {
+    }
+  }
+
+  private clearAppCache(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.clearDirectoryContents(context.cacheDir);
+    this.refreshStorageSummary();
+    this.toast(this.t('settings.cacheCleared'));
+  }
+
+  private async shareApp(): Promise<void> {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      await context.startAbility({
+        action: 'ohos.want.action.sendData',
+        type: 'text/plain',
+        parameters: {
+          'ohos.extra.param.key.content': 'OpenTabSsh HarmonyOS\nhttps://github.com/liyan-lucky/Tabssh_harmonyos'
+        }
+      });
+    } catch (error) {
+      this.toast(this.t('mine.shareUnavailable'));
+    }
+  }
+
+  private showRegistrationInfo(): void {
+    promptAction.showDialog({
+      title: this.t('mine.recordInfo'),
+      message: this.t('mine.recordInfoBody'),
+      buttons: [{ text: this.t('common.close'), color: this.accentColor }]
+    }).catch(() => {});
   }
 
   private setMonitorDetail(profileId: string, detail: string): void {
@@ -268,11 +399,26 @@ struct Index {
   private monitorChartPoints(profileId: string, index: number, percentScale: boolean): number[][] {
     const values: number[] = this.monitorSeries(profileId, index);
     if (values.length === 0) return [];
-    let maximum: number = percentScale ? 100 : 1;
+    let maximum: number = percentScale ? this.monitorPercentScale(profileId) : 1;
     if (!percentScale) values.forEach((value: number) => maximum = Math.max(maximum, value));
     const step: number = values.length > 1 ? 286 / (values.length - 1) : 0;
     return values.map((value: number, sampleIndex: number) =>
       [sampleIndex * step, 112 - Math.min(108, value * 108 / maximum)]);
+  }
+
+  private monitorPercentScale(profileId: string): number {
+    const values: number[] = this.monitorSeries(profileId, 0)
+      .concat(this.monitorSeries(profileId, 1)).concat(this.monitorSeries(profileId, 2));
+    let observed: number = 0;
+    values.forEach((value: number) => {
+      if (Number.isFinite(value)) observed = Math.max(observed, Math.min(100, Math.max(0, value)));
+    });
+    const padded: number = observed + Math.max(2, observed * 0.12);
+    return Math.min(100, Math.max(10, Math.ceil(padded / 10) * 10));
+  }
+
+  private monitorPercentScaleLabel(profileId: string, ratio: number): string {
+    return Math.round(this.monitorPercentScale(profileId) * ratio).toString() + '%';
   }
 
   private monitorNetworkScale(profileId: string, ratio: number): string {
@@ -410,14 +556,14 @@ struct Index {
 
   private actions: WorkbenchAction[] = [
     { titleKey: 'workbench.history', icon: $rawfile('settings_timer.svg'), type: 'history' },
-    { titleKey: 'workbench.groups', icon: $rawfile('settings_folder.svg'), type: 'groups' },
+    { titleKey: 'workbench.groups', icon: $rawfile('settings_person.svg'), type: 'groups' },
     { titleKey: 'workbench.importExport', icon: $rawfile('settings_update.svg'), type: 'transfer' },
     { titleKey: 'workbench.keys', icon: $rawfile('settings_shield.svg'), type: 'keys' },
     { titleKey: 'workbench.redis', icon: $rawfile('settings_cpu.svg'), type: 'redis' },
-    { titleKey: 'workbench.sftp', icon: $rawfile('ft_remote.svg'), type: 'sftp' },
+    { titleKey: 'workbench.sftp', icon: $rawfile('settings_router.svg'), type: 'sftp' },
     { titleKey: 'workbench.files', icon: $rawfile('settings_folder.svg'), type: 'files' },
     { titleKey: 'workbench.lan', icon: $rawfile('settings_network.svg'), type: 'lan' },
-    { titleKey: 'workbench.audit', icon: $rawfile('settings_timer.svg'), type: 'logs' },
+    { titleKey: 'workbench.audit', icon: $rawfile('settings_terminal.svg'), type: 'logs' },
     { titleKey: 'workbench.notes', icon: $rawfile('settings_privacy.svg'), type: 'notes' }
   ];
 
@@ -427,6 +573,8 @@ struct Index {
     { titleKey: 'tab.monitor', icon: $rawfile('settings_monitor.svg') },
     { titleKey: 'tab.mine', icon: $rawfile('settings_display.svg') }
   ];
+
+  private readonly iconColorOptions: string[] = [ICON_COLORFUL, '#1976C9', '#0F9D8A', '#7C5CE5', '#2E9B58', '#E18428', '#D84E78', '#667085'];
 
   private sortChips: SortChipItem[] = [
     { titleKey: 'connections.defaultSort', mode: SORT_MANUAL },
@@ -440,6 +588,7 @@ struct Index {
   aboutToAppear(): void {
     this.reload();
     this.nativeVersion = NativeSshCore.version();
+    this.refreshStorageSummary();
     this.startMonitorRefresh();
   }
 
@@ -530,6 +679,14 @@ struct Index {
 
   private iconSoftBg(): string {
     return AppTheme.iconSoftBg(this.themeMode);
+  }
+
+  private controlBg(): string {
+    return AppTheme.controlBg(this.themeMode);
+  }
+
+  private controlText(): string {
+    return AppTheme.controlText(this.themeMode);
   }
 
   private highlightBg(): string {
@@ -823,19 +980,19 @@ struct Index {
       return;
     }
     if (item.type === 'keys') {
-      this.toast(this.t('workbench.keysToast'));
+      router.pushUrl({ url: 'pages/CredentialManagerPage' });
       return;
     }
     if (item.type === 'redis') {
-      this.toast(this.t('workbench.redisToast'));
+      router.pushUrl({ url: 'pages/RedisClientPage' });
       return;
     }
     if (item.type === 'files') {
-      this.toast(this.t('workbench.filesToast'));
+      router.pushUrl({ url: 'pages/SftpPage' });
       return;
     }
     if (item.type === 'lan') {
-      this.toast(this.t('workbench.lanToast'));
+      router.pushUrl({ url: 'pages/LanTransferPage' });
       return;
     }
     if (item.type === 'logs') {
@@ -843,7 +1000,7 @@ struct Index {
       return;
     }
     if (item.type === 'notes') {
-      this.toast(this.t('workbench.notesToast'));
+      router.pushUrl({ url: 'pages/OpsNotesPage' });
       return;
     }
   }
@@ -873,7 +1030,7 @@ struct Index {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 if (index === 0 && this.recentActivityAt(profile) > 0) {
-                  Text(this.t('connections.recentHistory')).fontSize(9).fontColor(this.accentColor)
+                  Text(this.t('connections.recentHistory')).fontSize(9).fontColor(AppTheme.controlText(this.themeMode))
                 }
               }
               .width('100%').height(52).padding({ left: 12, right: 12 })
@@ -896,6 +1053,82 @@ struct Index {
     .shadow({ radius: 12, color: AppTheme.shadow(this.themeMode), offsetY: 4 })
   }
 
+  private iconColorLabel(mode: string): string {
+    if (mode === ICON_COLORFUL) return this.t('settings.iconColorful');
+    if (mode === '#1976C9') return this.t('settings.iconBlue');
+    if (mode === '#0F9D8A') return this.t('settings.iconCyan');
+    if (mode === '#7C5CE5') return this.t('settings.iconPurple');
+    if (mode === '#2E9B58') return this.t('settings.iconGreen');
+    if (mode === '#E18428') return this.t('settings.iconOrange');
+    if (mode === '#D84E78') return this.t('settings.iconRose');
+    return this.t('settings.iconGray');
+  }
+
+  private iconColorSelectedIndex(): number {
+    const index: number = this.iconColorOptions.indexOf(this.iconColorMode);
+    return index < 0 ? 0 : index;
+  }
+
+  private setIconColorMode(mode: string): void {
+    this.iconColorMode = mode;
+    AppSettingsRepository.setIconColorMode(mode);
+  }
+
+  private iconFilter(color: string): drawing.ColorFilter {
+    return createIconColorFilter(color, this.iconColorMode);
+  }
+
+  private inverseColor(color: string): string {
+    const normalized: string = color.startsWith('#') ? color.substring(1) : color;
+    const value: number = parseInt(normalized, 16);
+    return '#' + (0xFFFFFF ^ value).toString(16).padStart(6, '0').toUpperCase();
+  }
+
+  private tabIconFilter(index: number): drawing.ColorFilter {
+    const defaultColor: string = iconDefaultColor(index + 2);
+    if (this.activeTab !== index) return this.iconFilter(defaultColor);
+    const currentColor: string = this.iconColorMode === ICON_COLORFUL ? defaultColor : this.iconColorMode;
+    const selectedColor: string = currentColor.toUpperCase() === this.accentColor.toUpperCase() ?
+      this.inverseColor(this.accentColor) : this.accentColor;
+    return createIconColorFilter(selectedColor, ICON_COLORFUL);
+  }
+
+  @Builder
+  IconColorLegend(mode: string) {
+    Row({ space: 2 }) {
+      if (mode === ICON_COLORFUL) {
+        ForEach(['#1976C9', '#0F9D8A', '#7C5CE5', '#D84E78'], (color: string) => {
+          Circle().width(5).height(5).fill(color)
+        })
+      } else {
+        Circle().width(12).height(12).fill(mode)
+      }
+    }.width(24).justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
+  IconColorPickerPopup() {
+    Column() {
+      ForEach(this.iconColorOptions, (mode: string) => {
+        Row({ space: 8 }) {
+          this.IconColorLegend(mode)
+          Text(this.iconColorLabel(mode)).fontSize(14).fontColor(this.textPrimary()).layoutWeight(1)
+          if (mode === this.iconColorMode) {
+            Circle().width(6).height(6).fill(this.accentColor)
+          }
+        }
+        .width('100%').height(40).padding({ left: 10, right: 10 })
+        .backgroundColor(mode === this.iconColorMode ? this.iconSoftBg() : Color.Transparent)
+        .borderRadius(9)
+        .onClick(() => {
+          this.setIconColorMode(mode);
+          this.showIconColorPicker = false;
+        })
+      })
+    }.width(178).padding(6).backgroundColor(this.elevatedBg()).borderRadius(12)
+      .border({ width: 1, color: this.lineColor() })
+  }
+
   @Builder
   Header() {
     if (this.activeTab === 2) {
@@ -912,13 +1145,17 @@ struct Index {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Row({ space: 16 }) {
-          Text('+').fontSize(28).fontWeight(FontWeight.Medium).fontColor(this.accentColor)
+        Row({ space: 7 }) {
+          Row() {
+            Image($rawfile('sr_add.svg')).width(19).height(19)
+              .colorFilter(this.iconFilter(iconDefaultColor(0)))
+          }.width(34).height(34).justifyContent(FlexAlign.Center)
             .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
-          Image($rawfile('settings_update.svg')).width(22).height(22)
-            .colorFilter(createIconColorFilter(this.accentColor))
-            .onClick(() => this.showMonitorPicker = !this.showMonitorPicker)
-            .bindPopup(this.showMonitorPicker, {
+          Row() {
+            Image($rawfile('sr_switch.svg')).width(19).height(19)
+              .colorFilter(this.iconFilter(iconDefaultColor(1)))
+          }.width(34).height(34).justifyContent(FlexAlign.Center)
+            .onClick(() => this.showMonitorPicker = !this.showMonitorPicker).bindPopup(this.showMonitorPicker, {
               builder: this.MonitorDevicePopup.bind(this),
               placement: Placement.BottomRight,
               popupColor: Color.Transparent,
@@ -926,20 +1163,26 @@ struct Index {
               autoCancel: true,
               onStateChange: (event) => this.showMonitorPicker = event.isVisible
             })
-          Image($rawfile('settings_terminal.svg'))
-            .width(21).height(21).colorFilter(createIconColorFilter(this.textPrimary()))
+          Row() {
+            Image($rawfile('settings_terminal.svg'))
+              .width(19).height(19).colorFilter(this.iconFilter(iconDefaultColor(2)))
+          }.width(34).height(34).justifyContent(FlexAlign.Center)
             .onClick(() => {
               const profile: ConnectionProfile | undefined = this.currentMonitorProfile();
               if (profile !== undefined) router.pushUrl({ url: 'pages/TerminalPage', params: { profileId: profile.id } });
             })
-          Circle().width(11).height(11)
-            .fill(this.currentMonitorProfile() !== undefined &&
-              this.monitorStatus(this.currentMonitorProfile() as ConnectionProfile) === this.t('monitor.sshOnline') ?
-              '#22C55E' : '#94A3B8')
-          Image(this.currentMonitorProfile() !== undefined &&
-            this.isMonitorConnected((this.currentMonitorProfile() as ConnectionProfile).id) ?
-            $rawfile('monitor_disconnect.svg') : $rawfile('monitor_connect.svg'))
-            .width(21).height(21).colorFilter(createIconColorFilter(this.accentColor))
+          Row() {
+            Circle().width(11).height(11)
+              .fill(this.currentMonitorProfile() !== undefined &&
+                this.monitorStatus(this.currentMonitorProfile() as ConnectionProfile) === this.t('monitor.sshOnline') ?
+                '#22C55E' : '#94A3B8')
+          }.width(34).height(34).justifyContent(FlexAlign.Center)
+          Row() {
+            Image(this.currentMonitorProfile() !== undefined &&
+              this.isMonitorConnected((this.currentMonitorProfile() as ConnectionProfile).id) ?
+              $rawfile('sr_plug_disconnected.svg') : $rawfile('sr_plug.svg'))
+              .width(19).height(19).colorFilter(this.iconFilter(iconDefaultColor(3)))
+          }.width(34).height(34).justifyContent(FlexAlign.Center)
             .onClick(() => {
               const profile: ConnectionProfile | undefined = this.currentMonitorProfile();
               if (profile !== undefined) this.toggleMonitorConnection(profile.id);
@@ -957,7 +1200,7 @@ struct Index {
             Image($rawfile('settings_server.svg'))
               .width(21)
               .height(21)
-              .colorFilter(createIconColorFilter(this.textPrimary()))
+              .colorFilter(this.iconFilter(this.textPrimary()))
               .margin({ right: 8 })
           }
           Text(this.t(this.tabs[this.activeTab].titleKey))
@@ -974,13 +1217,13 @@ struct Index {
             Image($rawfile('settings_tune.svg'))
               .width(22)
               .height(22)
-              .colorFilter(createIconColorFilter(this.textPrimary()))
+              .colorFilter(this.iconFilter(this.textPrimary()))
               .onClick(() => this.openToolboxPage())
           } else if (this.activeTab === 1) {
             Image($rawfile('ft_new_folder.svg'))
               .width(26)
               .height(26)
-              .colorFilter(createIconColorFilter(this.accentColor))
+              .colorFilter(this.iconFilter(iconDefaultColor(3)))
               .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
           }
         }
@@ -1012,13 +1255,11 @@ struct Index {
           Image(icon)
             .width(21)
             .height(21)
-            .colorFilter(createIconColorFilter('#FFFFFF'))
+            .colorFilter(this.iconFilter(color))
         }
         .width(OptionLayout.ICON_BOX_SIZE)
         .height(OptionLayout.ICON_BOX_SIZE)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(color)
-        .borderRadius(OptionLayout.ICON_RADIUS)
         .margin({ right: OptionLayout.ICON_GAP })
 
         Column({ space: 2 }) {
@@ -1043,7 +1284,7 @@ struct Index {
             .width(18)
             .height(18)
             .rotate({ angle: 90 })
-            .colorFilter(createIconColorFilter(this.textMuted()))
+            .colorFilter(this.iconFilter(this.textMuted()))
         }
       }
       .width('100%')
@@ -1064,13 +1305,11 @@ struct Index {
       Image(icon)
         .width(21)
         .height(21)
-        .colorFilter(createIconColorFilter('#FFFFFF'))
+        .colorFilter(this.iconFilter(color))
     }
     .width(36)
     .height(36)
     .justifyContent(FlexAlign.Center)
-    .backgroundColor(color)
-    .borderRadius(10)
     .margin({ right: 12 })
   }
 
@@ -1079,11 +1318,11 @@ struct Index {
     Text(title)
       .fontSize(12)
       .fontWeight(selected ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(selected ? Color.White : this.textSecond())
+      .fontColor(selected ? this.controlText() : this.textSecond())
       .width(width)
       .height(32)
       .textAlign(TextAlign.Center)
-      .backgroundColor(selected ? this.accentColor : this.chipBg())
+      .backgroundColor(selected ? this.controlBg() : this.chipBg())
       .borderRadius(10)
       .onClick(action)
   }
@@ -1162,6 +1401,36 @@ struct Index {
   }
 
   @Builder
+  SettingsIconColorRow(showDivider: boolean = true) {
+    Column() {
+      Row() {
+        this.SettingsIconBox($rawfile('settings_palette.svg'), iconDefaultColor(4))
+        Column({ space: 1 }) {
+          Text(this.t('settings.iconColor'))
+            .fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+          Text(this.t('settings.iconColorSub'))
+            .fontSize(12).fontColor(this.textSecond()).maxLines(1)
+        }
+        .alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Row({ space: 5 }) {
+          this.IconColorLegend(this.iconColorMode)
+          Text(this.iconColorLabel(this.iconColorMode)).fontSize(13).fontColor(this.textPrimary())
+          Image($rawfile('ft_up.svg')).width(14).height(14).rotate({ angle: 180 })
+            .colorFilter(this.iconFilter(this.textMuted()))
+        }.height(34).padding({ left: 8, right: 8 }).backgroundColor(this.chipBg()).borderRadius(10)
+          .onClick(() => this.showIconColorPicker = !this.showIconColorPicker)
+          .bindPopup(this.showIconColorPicker, {
+            builder: this.IconColorPickerPopup.bind(this), placement: Placement.BottomRight,
+            popupColor: Color.Transparent, enableArrow: false,
+            onStateChange: (event) => this.showIconColorPicker = event.isVisible
+          })
+      }
+      .width('100%').height(OptionLayout.SEGMENT_ROW_HEIGHT).padding({ left: 14, right: 12 })
+      if (showDivider) Divider().color(this.lineColor()).margin({ left: 62 })
+    }
+  }
+
+  @Builder
   SettingsStaticValueRow(icon: Resource, title: string, value: string, color: string,
     showDivider: boolean = true) {
     Column() {
@@ -1213,7 +1482,7 @@ struct Index {
           .width(18)
           .height(18)
           .rotate({ angle: 90 })
-          .colorFilter(createIconColorFilter(this.textMuted()))
+          .colorFilter(this.iconFilter(this.textMuted()))
       }
       .width('100%')
       .height(OptionLayout.ROW_HEIGHT)
@@ -1243,7 +1512,7 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: enabled })
-          .selectedColor(this.accentColor)
+          .selectedColor(AppTheme.switchOn(this.themeMode))
           .switchPointColor(Color.White)
           .onChange(action)
       }
@@ -1260,11 +1529,16 @@ struct Index {
   ActionRow(item: WorkbenchAction, index: number) {
     Column() {
       Row() {
-        Image(item.icon)
-          .width(22)
-          .height(22)
-          .colorFilter(createIconColorFilter(this.accentColor))
-          .margin({ left: 13, right: 13 })
+        Row() {
+          Image(item.icon)
+            .width(22)
+            .height(22)
+            .colorFilter(this.iconFilter(iconDefaultColor(index)))
+        }
+        .width(40)
+        .height(40)
+        .justifyContent(FlexAlign.Center)
+        .margin({ left: 8, right: 10 })
         Text(this.t(item.titleKey))
           .fontSize(17)
           .fontWeight(FontWeight.Medium)
@@ -1274,7 +1548,7 @@ struct Index {
           .width(18)
           .height(18)
           .rotate({ angle: 90 })
-          .colorFilter(createIconColorFilter(this.textMuted()))
+          .colorFilter(this.iconFilter(this.textMuted()))
           .margin({ right: 2 })
       }
       .width('100%')
@@ -1293,10 +1567,10 @@ struct Index {
   FilterChip(title: string, selected: boolean, action: () => void) {
     Text(title)
       .fontSize(12)
-      .fontColor(selected ? Color.White : this.textSecond())
+      .fontColor(selected ? this.controlText() : this.textSecond())
       .fontWeight(selected ? FontWeight.Medium : FontWeight.Regular)
       .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-      .backgroundColor(selected ? this.accentColor : this.chipBg())
+      .backgroundColor(selected ? this.controlBg() : this.chipBg())
       .borderRadius(12)
       .margin({ right: 8 })
       .onClick(action)
@@ -1310,7 +1584,7 @@ struct Index {
         Span(this.matchBefore(value))
           .fontColor(fontColor)
         Span(this.matchText(value))
-          .fontColor(this.accentColor)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .fontWeight(FontWeight.Medium)
           .textBackgroundStyle({ color: this.highlightBg() })
         Span(this.matchAfter(value))
@@ -1333,7 +1607,7 @@ struct Index {
         Image($rawfile('settings_tune.svg'))
           .width(18)
           .height(18)
-          .colorFilter(createIconColorFilter(this.textSecond()))
+          .colorFilter(this.iconFilter(this.textSecond()))
           .margin({ right: 8 })
         TextInput({ placeholder: this.t('connections.searchPlaceholder'), text: this.searchKeyword })
           .fontSize(14)
@@ -1448,12 +1722,12 @@ struct Index {
         if (this.bulkMode) {
           Text(this.isProfileSelected(profile.id) ? this.t('connections.selected') : this.t('connections.unselected'))
             .fontSize(11)
-            .fontColor(this.isProfileSelected(profile.id) ? Color.White : this.textSecond())
+            .fontColor(this.isProfileSelected(profile.id) ? AppTheme.controlText(this.themeMode) : this.textSecond())
             .fontWeight(FontWeight.Medium)
             .width(38)
             .height(28)
             .textAlign(TextAlign.Center)
-            .backgroundColor(this.isProfileSelected(profile.id) ? this.accentColor : this.chipBg())
+            .backgroundColor(this.isProfileSelected(profile.id) ? AppTheme.controlBg(this.themeMode) : this.chipBg())
             .borderRadius(9)
             .margin({ right: 8 })
             .onClick(() => this.toggleProfileSelected(profile))
@@ -1462,13 +1736,11 @@ struct Index {
           Image($rawfile('settings_server.svg'))
             .width(22)
             .height(22)
-            .colorFilter(createIconColorFilter(this.accentColor))
+            .colorFilter(this.iconFilter(this.accentColor))
         }
         .width(38)
         .height(38)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.iconSoftBg())
-        .borderRadius(12)
         .margin({ right: 10 })
 
         Column({ space: 3 }) {
@@ -1480,7 +1752,7 @@ struct Index {
             if (profile.favorite) {
               Text(this.t('common.favorite'))
                 .fontSize(10)
-                .fontColor('#F59E0B')
+                .fontColor(AppTheme.warningText(this.themeMode))
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.favoriteBg())
                 .borderRadius(8)
@@ -1489,7 +1761,7 @@ struct Index {
             if (this.matchedField(profile).length > 0) {
               Text(this.matchedField(profile))
                 .fontSize(10)
-                .fontColor(this.accentColor)
+                .fontColor(AppTheme.controlText(this.themeMode))
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.iconSoftBg())
                 .borderRadius(8)
@@ -1511,14 +1783,14 @@ struct Index {
           if (!this.bulkMode) {
             Text(profile.favorite ? this.t('common.unfavorite') : this.t('common.favorite'))
               .fontSize(12)
-              .fontColor(profile.favorite ? '#F59E0B' : this.textSecond())
+              .fontColor(profile.favorite ? AppTheme.warningText(this.themeMode) : this.textSecond())
               .padding({ left: 9, right: 9, top: 5, bottom: 5 })
               .backgroundColor(profile.favorite ? this.favoriteBg() : this.chipBg())
               .borderRadius(9)
               .onClick(() => this.toggleFavorite(profile))
             Text(this.t('common.connect'))
               .fontSize(13)
-              .fontColor(this.accentColor)
+              .fontColor(AppTheme.controlText(this.themeMode))
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .backgroundColor(this.iconSoftBg())
               .borderRadius(10)
@@ -1526,7 +1798,7 @@ struct Index {
           } else {
             Text(this.isProfileSelected(profile.id) ? this.t('connections.cancelSelect') : this.t('connections.select'))
               .fontSize(12)
-              .fontColor(this.accentColor)
+              .fontColor(AppTheme.controlText(this.themeMode))
               .padding({ left: 8, right: 8, top: 6, bottom: 6 })
               .backgroundColor(this.iconSoftBg())
               .borderRadius(10)
@@ -1553,27 +1825,22 @@ struct Index {
         Row({ space: 12 }) {
           Row() {
             Image($rawfile('settings_server.svg'))
-              .width(24)
-              .height(24)
-              .colorFilter(createIconColorFilter('#FFFFFF'))
+              .width(21)
+              .height(21)
+              .colorFilter(this.iconFilter(this.accentColor))
           }
-          .width(48)
-          .height(48)
+          .width(36)
+          .height(36)
           .justifyContent(FlexAlign.Center)
-          .backgroundColor('#2EA8E5')
-          .borderRadius(14)
 
-          Column({ space: 3 }) {
+          Column({ space: 1 }) {
             Text(this.t('workbench.hostOptions'))
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.textPrimary())
             Text(this.profileCount.toString() + this.t('workbench.savedHostsCountSuffix'))
               .fontSize(12)
               .fontColor(this.textSecond())
-            Text(this.t('workbench.hostOptions.subtitle'))
-              .fontSize(11)
-              .fontColor(this.textMuted())
           }
           .alignItems(HorizontalAlign.Start)
         }
@@ -1582,14 +1849,15 @@ struct Index {
 
         Text(this.t('common.add'))
           .fontSize(13)
-          .fontColor(this.accentColor)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .padding({ left: 10, right: 10, top: 6, bottom: 6 })
           .backgroundColor(this.iconSoftBg())
           .borderRadius(10)
           .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+      .height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.HORIZONTAL_PADDING })
     }
     .width('92%')
     .backgroundColor(this.cardBg())
@@ -1633,13 +1901,11 @@ struct Index {
           Image($rawfile('settings_timer.svg'))
             .width(21)
             .height(21)
-            .colorFilter(createIconColorFilter(profile.connectionCount > 0 ? this.accentColor : '#DC2626'))
+            .colorFilter(this.iconFilter(profile.lastErrorMessage.length > 0 ? '#DC2626' : iconDefaultColor(index + 1)))
         }
         .width(38)
         .height(38)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.iconSoftBg())
-        .borderRadius(12)
         .margin({ right: 10 })
 
         Column({ space: 3 }) {
@@ -1657,7 +1923,7 @@ struct Index {
           Text(profile.lastErrorMessage.length > 0 ? this.t('history.lastFailure') + profile.lastErrorMessage :
             this.formatHistoryTime(profile))
             .fontSize(11)
-            .fontColor(profile.lastErrorMessage.length > 0 ? '#DC2626' : this.textMuted())
+            .fontColor(profile.lastErrorMessage.length > 0 ? AppTheme.dangerText(this.themeMode) : this.textMuted())
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -1703,25 +1969,25 @@ struct Index {
 
         Column() {
           this.CompactOptionRow($rawfile('ft_new_folder.svg'), this.t('connections.sshHost'),
-            this.t('connections.sshHostSub'), '#0A84FF',
+            this.t('connections.sshHostSub'), iconDefaultColor(0),
             () => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
           this.CompactOptionRow($rawfile('settings_server.svg'), this.t('connections.savedHosts'),
-            this.t('connections.savedHostsSub'), '#2EA8E5',
+            this.t('connections.savedHostsSub'), iconDefaultColor(1),
             () => this.openSavedHostsPage())
           this.CompactOptionRow($rawfile('settings_folder.svg'), this.t('workbench.groups'),
-            this.t('connections.groupsSub'), '#2EA8E5',
+            this.t('connections.groupsSub'), iconDefaultColor(2),
             () => this.openGroupPage())
           this.CompactOptionRow($rawfile('settings_update.svg'), this.t('settings.importExport'),
-            this.t('connections.importExportSub'), '#22C55E',
+            this.t('connections.importExportSub'), iconDefaultColor(5),
             () => router.pushUrl({ url: 'pages/ConnectionImportExportPage' }))
-          this.CompactOptionRow($rawfile('ft_folder.svg'), this.t('workbench.sftp'), this.t('connections.sftpSub'), '#35C7D7',
+          this.CompactOptionRow($rawfile('ft_folder.svg'), this.t('workbench.sftp'), this.t('connections.sftpSub'), iconDefaultColor(3),
             () => router.pushUrl({ url: 'pages/SftpPage' }))
           this.CompactOptionRow($rawfile('settings_network.svg'), this.t('connections.lan'),
-            this.t('connections.lanSub'), '#38BDF8',
-            () => this.toast(this.t('connections.lanPendingToast')))
+            this.t('connections.lanSub'), iconDefaultColor(4),
+            () => router.pushUrl({ url: 'pages/LanDiscoveryPage' }))
           this.CompactOptionRow($rawfile('settings_terminal.svg'), this.t('connections.localTerminal'),
-            this.t('connections.localTerminalSub'), '#22C55E',
-            () => this.toast(this.t('connections.localTerminalToast')), false)
+            this.t('connections.localTerminalSub'), iconDefaultColor(6),
+            () => router.pushUrl({ url: 'pages/LocalTerminalPage' }), false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -1762,7 +2028,7 @@ struct Index {
         Button(this.t('connections.viewAllHistory'))
           .height(40)
           .fontSize(14)
-          .fontColor(this.accentColor)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .backgroundColor(this.iconSoftBg())
           .borderRadius(12)
           .margin({ top: 12 })
@@ -1771,7 +2037,7 @@ struct Index {
         Button(this.t('connections.forward'))
           .height(40)
           .fontSize(14)
-          .fontColor(this.accentColor)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .backgroundColor(this.iconSoftBg())
           .borderRadius(12)
           .margin({ top: 12, bottom: 18 })
@@ -1789,7 +2055,7 @@ struct Index {
   MonitorMetricChip(icon: Resource, label: string, value: string, color: string) {
     Column({ space: 5 }) {
       Row() {
-        Image(icon).width(14).height(14).colorFilter(createIconColorFilter(color)).margin({ right: 5 })
+        Image(icon).width(14).height(14).colorFilter(this.iconFilter(color)).margin({ right: 5 })
         Text(label).fontSize(10).fontColor(this.textSecond()).maxLines(1).layoutWeight(1)
         Circle().width(6).height(6).fill(color)
       }.width('100%')
@@ -1812,29 +2078,29 @@ struct Index {
       Column({ space: 6 }) {
         Row({ space: 10 }) {
           Text('SYSTEM UTILIZATION').fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).layoutWeight(1)
-          Text('CPU').fontSize(9).fontColor('#0A84FF')
-          Text('RAM').fontSize(9).fontColor('#8B5CF6')
-          Text('DISK').fontSize(9).fontColor('#F59E0B')
+          Text('CPU').fontSize(9).fontColor(AppTheme.infoText(this.themeMode))
+          Text('RAM').fontSize(9).fontColor(AppTheme.purpleText(this.themeMode))
+          Text('DISK').fontSize(9).fontColor(AppTheme.warningText(this.themeMode))
         }.width('100%')
         Stack() {
           Column() {
             Row() {
-              Text('100%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Text(this.monitorPercentScaleLabel(profileId, 1)).fontSize(8).fontColor(this.textMuted()).width(28)
               Divider().color(this.textMuted()).opacity(0.7).layoutWeight(1)
             }.width('100%')
             Blank().layoutWeight(1)
             Row() {
-              Text('75%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Text(this.monitorPercentScaleLabel(profileId, 0.75)).fontSize(8).fontColor(this.textMuted()).width(28)
               Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
             }.width('100%')
             Blank().layoutWeight(1)
             Row() {
-              Text('50%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Text(this.monitorPercentScaleLabel(profileId, 0.5)).fontSize(8).fontColor(this.textMuted()).width(28)
               Divider().color(this.textMuted()).opacity(0.6).layoutWeight(1)
             }.width('100%')
             Blank().layoutWeight(1)
             Row() {
-              Text('25%').fontSize(8).fontColor(this.textMuted()).width(28)
+              Text(this.monitorPercentScaleLabel(profileId, 0.25)).fontSize(8).fontColor(this.textMuted()).width(28)
               Divider().color(this.textMuted()).opacity(0.5).layoutWeight(1)
             }.width('100%')
             Blank().layoutWeight(1)
@@ -1862,8 +2128,9 @@ struct Index {
       Column({ space: 6 }) {
         Row() {
           Text('NETWORK TRAFFIC').fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).layoutWeight(1)
-          Text('RX ' + this.monitorMetric(profileId, 3)).fontSize(10).fontColor('#14B8A6').margin({ right: 10 })
-          Text('TX ' + this.monitorMetric(profileId, 4)).fontSize(10).fontColor('#EC4899')
+          Text('RX ' + this.monitorMetric(profileId, 3)).fontSize(10)
+            .fontColor(AppTheme.cyanText(this.themeMode)).margin({ right: 10 })
+          Text('TX ' + this.monitorMetric(profileId, 4)).fontSize(10).fontColor(AppTheme.roseText(this.themeMode))
         }.width('100%')
         Stack() {
           Column() {
@@ -1915,7 +2182,7 @@ struct Index {
       Row() {
         Row() {
           Image($rawfile('settings_server.svg')).width(22).height(22)
-            .colorFilter(createIconColorFilter(this.accentColor))
+            .colorFilter(this.iconFilter(this.accentColor))
         }
         .width(44).height(44).justifyContent(FlexAlign.Center)
         .border({ width: 1, color: this.lineColor() }).borderRadius(12)
@@ -1929,11 +2196,12 @@ struct Index {
           Circle().width(8).height(8)
             .fill(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? '#22C55E' : '#94A3B8')
           Text(this.monitorStatus(profile)).fontSize(11)
-            .fontColor(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? '#16A34A' : this.textSecond())
+            .fontColor(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? AppTheme.successText(this.themeMode) : this.textSecond())
           Image($rawfile('refresh.svg')).width(17).height(17).margin({ left: 5 })
-            .colorFilter(createIconColorFilter(this.accentColor))
+            .colorFilter(this.iconFilter(this.accentColor))
             .rotate({ angle: this.isMonitoring(profile.id) ? 180 : 0 })
-          Text('×').fontSize(20).fontColor(this.textSecond()).margin({ left: 5 })
+          Image($rawfile('ft_delete.svg')).width(17).height(17).margin({ left: 5 })
+            .colorFilter(this.iconFilter(this.textSecond()))
             .onClick(() => this.removeMonitorProfile(profile.id))
         }
       }
@@ -1951,11 +2219,11 @@ struct Index {
           .onClick(() => this.checkSshMonitor(profile.id))
         Row({ space: 10 }) {
           Image($rawfile('settings_network.svg')).width(15).height(15)
-            .colorFilter(createIconColorFilter('#14B8A6'))
+            .colorFilter(this.iconFilter('#14B8A6'))
           Text('RX ' + this.monitorMetric(profile.id, 3) + '   TX ' + this.monitorMetric(profile.id, 4))
             .fontSize(11).fontColor(this.textSecond()).layoutWeight(1)
           Image($rawfile('settings_timer.svg')).width(15).height(15)
-            .colorFilter(createIconColorFilter('#64748B'))
+            .colorFilter(this.iconFilter('#64748B'))
           Text(this.monitorMetric(profile.id, 5)).fontSize(11).fontColor(this.textSecond())
         }.width('100%').height(34).padding({ left: 18, right: 18 })
           .onClick(() => this.checkSshMonitor(profile.id))
@@ -1987,16 +2255,16 @@ struct Index {
       }.width('100%').padding({ left: 14, right: 14, top: 14 })
       Row({ space: 10 }) {
         Image($rawfile('settings_network.svg')).width(17).height(17)
-          .colorFilter(createIconColorFilter('#14B8A6'))
+          .colorFilter(this.iconFilter('#14B8A6'))
         Text('RX ' + this.monitorMetric(profile.id, 3) + '   TX ' + this.monitorMetric(profile.id, 4))
           .fontSize(12).fontColor(this.textSecond()).layoutWeight(1)
         Image($rawfile('settings_timer.svg')).width(17).height(17)
-          .colorFilter(createIconColorFilter('#64748B'))
+          .colorFilter(this.iconFilter('#64748B'))
         Text(this.monitorMetric(profile.id, 5)).fontSize(12).fontColor(this.textSecond())
       }.width('100%').height(42).padding({ left: 18, right: 18 })
       this.MonitorTrendChart(profile.id)
       Text(this.monitorStatus(profile)).fontSize(12)
-        .fontColor(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? '#16A34A' : this.textSecond())
+        .fontColor(this.monitorStatus(profile) === this.t('monitor.sshOnline') ? AppTheme.successText(this.themeMode) : this.textSecond())
         .width('100%').textAlign(TextAlign.Center).margin({ bottom: 10 })
     }
     .width('92%').layoutWeight(1).backgroundColor(this.cardBg()).borderRadius(18).clip(true)
@@ -2009,7 +2277,8 @@ struct Index {
       Blank().height(this.contentTopInset())
       if (this.profiles.length === 0) {
         Text(this.t('monitor.empty')).fontSize(18).fontColor(this.textPrimary()).margin({ top: 30 })
-        Button(this.t('monitor.add')).margin({ top: 18 })
+        Button(this.t('monitor.add')).margin({ top: 18 }).fontColor(AppTheme.controlText(this.themeMode))
+          .backgroundColor(this.highlightBg())
           .onClick(() => router.pushUrl({ url: 'pages/ConnectionEditPage' }))
         Blank().layoutWeight(1)
       } else if (this.currentMonitorProfile() !== undefined) {
@@ -2030,8 +2299,9 @@ struct Index {
         Column() {
           this.SettingsLanguageRow()
           this.SettingsThemeRow()
+          this.SettingsIconColorRow()
           this.SettingsValueRow($rawfile('settings_display.svg'), this.t('settings.fontSize'),
-            this.t('settings.fontMedium'), '#7356E8', () => this.toast(this.t('settings.fontMedium')), false)
+            this.terminalFontSizeLabel(), '#7356E8', () => this.cycleTerminalFontSize(), false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -2041,11 +2311,17 @@ struct Index {
         this.SectionLabel(this.t('settings.files'))
         Column() {
           this.SettingsToggleRow($rawfile('settings_folder.svg'), this.t('settings.autoSave'), this.autoSave, '#6554D9',
-            (value: boolean) => this.autoSave = value)
+            (value: boolean) => {
+              this.autoSave = value;
+              AppSettingsRepository.setAutoSave(value);
+            })
           this.SettingsToggleRow($rawfile('settings_update.svg'), this.t('settings.autoCompress'), this.autoCompress, '#FF9F0A',
-            (value: boolean) => this.autoCompress = value)
-          this.SettingsValueRow($rawfile('ft_file.svg'), this.t('settings.maxFile'), '100 MB', '#0A84FF',
-            () => this.toast('100 MB'), false)
+            (value: boolean) => {
+              this.autoCompress = value;
+              AppSettingsRepository.setAutoCompress(value);
+            })
+          this.SettingsValueRow($rawfile('ft_file.svg'), this.t('settings.maxFile'),
+            this.maxFileSizeMb.toString() + ' MB', '#0A84FF', () => this.cycleMaxFileSize(), false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -2064,11 +2340,10 @@ struct Index {
             this.t('settings.importExportSub'), '#22C55E',
             () => router.pushUrl({ url: 'pages/ConnectionImportExportPage' }))
           this.SettingsValueRow($rawfile('ft_delete.svg'), this.t('settings.clearCache'),
-            this.t('settings.clearCacheSub'), '#FF2965',
-            () => this.toast(this.t('settings.clearCacheSub')))
+            this.t('settings.clearCacheSub'), '#FF2965', () => this.clearAppCache())
           this.SettingsValueRow($rawfile('settings_server.svg'), this.t('settings.storageSpace'),
-            this.t('settings.storageSpaceSub'), '#32B4DE',
-            () => this.toast(this.t('settings.storageSpaceSub')), false)
+            this.storageSummary.length > 0 ? this.storageSummary : this.t('settings.storageSpaceSub'), '#32B4DE',
+            () => this.refreshStorageSummary(), false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -2077,15 +2352,16 @@ struct Index {
 
         this.SectionLabel(this.t('mine.terminal'))
         Column() {
-          this.SettingsValueRow($rawfile('settings_display.svg'), this.t('terminalSettings.font'), 'Monospace', '#0A84FF',
-            () => this.toast(this.t('terminalSettings.fontPickerPending')))
+          this.SettingsValueRow($rawfile('settings_display.svg'), this.t('terminalSettings.font'),
+            this.terminalFontFamily, '#0A84FF', () => this.cycleTerminalFontFamily())
           this.SettingsValueRow($rawfile('settings_palette.svg'), this.t('terminalSettings.theme'),
-            this.t('terminalSettings.dark'), '#6554D9', () => this.toast(this.t('terminalSettings.currentTheme')))
+            this.themeMode === THEME_DARK ? this.t('common.dark') : this.t('common.light'), '#6554D9',
+            () => this.setThemeMode(this.themeMode === THEME_DARK ? THEME_LIGHT : THEME_DARK))
           this.SettingsValueRow($rawfile('settings_tune.svg'), this.t('terminalSettings.fontSize'),
-            this.t('settings.fontMedium'), '#20B8E6', () => this.toast(this.t('settings.fontMedium')))
+            this.terminalFontSizeLabel(), '#20B8E6', () => this.cycleTerminalFontSize())
           this.SettingsValueRow($rawfile('settings_terminal.svg'), this.t('terminalSettings.keyboard'),
-            this.t('terminalSettings.keyboardValue'), '#FF9F0A',
-            () => this.toast(this.t('terminalSettings.keyboardEnabled')), false)
+            this.terminalExtraKeysEnabled ? this.t('common.enabled') : this.t('common.disabled'), '#FF9F0A',
+            () => this.toggleTerminalExtraKeys(), false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -2105,14 +2381,14 @@ struct Index {
         this.SectionLabel(this.t('mine.aboutSection'))
         Column() {
           this.SettingsStaticValueRow($rawfile('settings_update.svg'), this.t('about.appVersion'),
-            APP_VERSION_NAME + ' (' + APP_VERSION_CODE.toString() + ')', '#0A84FF')
+            APP_VERSION_NAME, '#0A84FF')
           this.SettingsStaticValueRow($rawfile('settings_timer.svg'), this.t('about.buildTime'), BUILD_TIME, '#6554D9')
           this.SettingsToggleRow($rawfile('settings_display.svg'), this.t('about.keepScreenOn'),
             this.debugKeepScreenOn, '#FF9F0A', (enabled: boolean) => this.setDebugKeepScreenOn(enabled), false)
           this.CompactOptionRow($rawfile('settings_network.svg'), this.t('mine.share'), '', '#2FC665',
-            () => this.toast(this.t('mine.shareToast')), true, false)
-          this.CompactOptionRow($rawfile('settings_privacy.svg'), this.t('mine.recordInfo'), this.t('mine.recordInfoSub'), '#FF2965',
-            () => this.toast(this.t('mine.recordInfoToast')), false, false)
+            () => this.shareApp(), true, false)
+          this.CompactOptionRow($rawfile('settings_privacy.svg'), this.t('mine.recordInfo'),
+            'com.open.tabssh', '#FF2965', () => this.showRegistrationInfo(), false, false)
         }
         .width('92%')
         .backgroundColor(this.cardBg())
@@ -2146,13 +2422,18 @@ struct Index {
     Row() {
       ForEach(this.tabs, (tab: BottomTabItem, index: number) => {
         Column({ space: 3 }) {
-          Image(tab.icon)
-            .width(22)
-            .height(22)
-            .colorFilter(createIconColorFilter(this.activeTab === index ? this.accentColor : this.bottomNavInactive()))
+          Row() {
+            Image(tab.icon)
+              .width(21)
+              .height(21)
+              .colorFilter(this.tabIconFilter(index))
+          }
+          .width(38)
+          .height(30)
+          .justifyContent(FlexAlign.Center)
           Text(this.t(tab.titleKey))
             .fontSize(11)
-            .fontColor(this.activeTab === index ? this.accentColor : this.bottomNavInactive())
+            .fontColor(this.activeTab === index ? this.textPrimary() : this.bottomNavInactive())
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }

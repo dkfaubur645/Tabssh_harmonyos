@@ -2,10 +2,13 @@
 
 ## 图标来源
 
-所有应用图标统一使用 ProIcons 资产，禁止自绘 SVG 和 Emoji/Unicode 字符图标。底栏沿用 RustDesk HarmonyOS 的悬浮胶囊布局，但图标资源分别使用 ProIcons tune/network/monitor/display；页面内图标映射、来源和审计规则见 `PROICONS_ICONS.md`。
+所有应用图标统一使用 Iconoir 7.12.1 regular 资产，禁止自绘 SVG、混用图标库和 Emoji/Unicode 字符图标。全部图标采用 24×24、1.5 线宽 stroke 格式，通过 `colorFilter(BlendMode.SRC_IN)` 直接为线条着色；图标容器透明，不增加实色方块或圆形填充背景。默认稳定多彩，设置页可选择常见单色统一覆盖。映射与审计规则见 `PROICONS_ICONS.md`。
 
 ## 现有样式规则
 
+- 普通正文只允许使用主题主文字、次文字、弱文字或 `AppTheme` 自适应语义文字色。Iconoir 多彩/固定色只作用于图标线条、图表、圆点和短装饰线，不能直接作为正文色。
+- 选中芯片、按钮和筛选项使用 `controlBg/controlText`；不得假设用户自定义强调色与白字必然有足够对比度。
+- 全屏页面根容器保持顶部排列；卡片数量少时也应紧接 Logo 渐变区或独立标题栏，不得用全屏 `FlexAlign.Center` 把卡片推到屏幕中部。
 - 首页继续使用圆角卡片、轻阴影、蓝色主操作和安全区内悬浮胶囊底栏；工作台、设置 Tab、设置页、工具箱页、底部 Tab 胶囊、连接编辑、终端、SFTP、端口转发和已迁移二级页已接浅色/深色两套主题色。
 - 应用使用全屏窗口；所有已注册 ArkUI 页面根容器必须读取系统/挖孔/手势避让区，顶部内容、滚动内容、底部控件和悬浮胶囊都不能被状态栏、导航栏或手势区域遮挡。
 - 顶部 Logo/标题区采用 RustDesk HarmonyOS 风格的多段半透明渐变：暗色基底 `#171A1E` 从 `#BB171A1E` 过渡到 `#00171A1E`，亮色基底 `#F0F4FA` 从 `#C0F0F4FA` 过渡到 `#00F0F4FA`；默认首屏必须与状态栏分开，`HeaderOverlay` 使用 `headerStatusInset() + 96`，状态栏占位使用 `Math.max(24, avoidStatusBarHeight - 18)`，内容顶部从 `Math.max(80, headerOverlayHeight() - 40)` 起步，普通 Header 行高 80、监控 Header 行高 92，允许第一张卡片进入渐变尾部但不能遮挡状态栏、Logo 或标题。滚动后的内容位置不能作为默认首屏间距依据。
@@ -35,6 +38,6 @@
 | PortForwardPage | 已禁用 Mock 成功提示；local/remote/dynamic 三类型 UI、主题色和中英双语；无会话页已通过全屏避让抽样 | local/remote/dynamic 生命周期与流量证据 |
 | SettingsPage | 保留兼容路由；主设置已迁移到第四个“设置”Tab，支持主题/语言、文件、缓存、终端、工具和关于入口 | 终端、安全、网络和更多设置项 |
 | ToolboxPage | 工具箱页面、工作台右上角入口、设置 Tab 工具箱入口、搜索与网络/系统/开发分类；JSON 格式化/压缩、Base64 编解码、FNV-1a 快速校验、文本统计、颜色转换、单位换算、系统/存储/IP 基础信息、公网 IP、IP 详情全部网络/多网卡枚举、受控子网发现、访问审计跳转、默认网络/DNS/网关/路由/地址族摘要、TCP 连通性探测、ICMP 等价验收、端口扫描、HTTP 下载/上传测速、Nginx 配置摘要/同输入变量展开/include 检出/外部 include 导入展开和 QR Version 2-L 矩阵、二维码预览、SVG 保存写入/回读；网络拓扑、端口扫描、公网 IP、受控子网发现、HTTP 下载/上传测速、连通性、ICMP 等价验收、Nginx 同输入变量/include 摘要、外部 include 导入展开和 QR 矩阵、二维码预览、SVG 保存写入/回读和 IP 详情全部网络/多网卡枚举已有设备输出证据；所有图标复用已登记 ProIcons rawfile | PNG/相册保存、扫码兼容性和进一步美化 |
-| AboutPage | 项目说明、应用版本、构建时间、Native Core 版本、全屏避让抽样、主题/中英双语和 English/Dark 层级证据 | 许可证和发布签名信息 |
+| AboutPage | 项目说明、用户版本号、构建时间、Native Core 版本、全屏避让抽样、主题/中英双语和 English/Dark 层级证据；内部版本代码不向用户显示 | 许可证和发布签名信息 |
 
 所有未实现入口必须明确提示“开发中”或标为 Mock，不能呈现为真实成功。

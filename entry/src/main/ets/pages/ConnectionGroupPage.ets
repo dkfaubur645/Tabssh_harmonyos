@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import {
   ConnectionGroup,
@@ -208,7 +208,7 @@ struct ConnectionGroupPage {
       .margin({ left: 12 })
       Text(this.t('groups.new'))
         .fontSize(14)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .fontWeight(FontWeight.Medium)
         .padding({ left: 12, right: 12, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
@@ -237,7 +237,7 @@ struct ConnectionGroupPage {
       TextInput({ placeholder: this.t('groups.placeholder'), text: this.editingName })
         .fontSize(14)
         .fontColor(this.textPrimary())
-        .placeholderColor('#94A3B8')
+        .placeholderColor(this.textMuted())
         .height(38)
         .padding({ left: 10, right: 10 })
         .backgroundColor(this.elevatedBg())
@@ -246,7 +246,7 @@ struct ConnectionGroupPage {
           this.editingName = value;
         })
       Row() {
-        this.MiniButton(this.t('groups.save'), this.accentColor, this.iconSoftBg(), () => this.saveRename(group))
+        this.MiniButton(this.t('groups.save'), AppTheme.controlText(this.themeMode), this.iconSoftBg(), () => this.saveRename(group))
         this.MiniButton(this.t('groups.cancel'), this.textSecond(), this.chipBg(), () => this.cancelRename())
       }
       .width('100%')
@@ -286,7 +286,7 @@ struct ConnectionGroupPage {
             if (group.id === 'group-default') {
               Text(this.t('groups.default'))
                 .fontSize(10)
-                .fontColor(this.accentColor)
+                .fontColor(AppTheme.controlText(this.themeMode))
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.iconSoftBg())
                 .borderRadius(8)
@@ -311,8 +311,8 @@ struct ConnectionGroupPage {
             this.MiniButton(this.t('groups.moveDown'), index >= this.groups.length - 1 ? this.textMuted() : this.textSecond(), this.chipBg(), () => this.moveGroup(group, 1))
           }
           this.MiniButton(group.collapsed ? this.t('groups.expand') : this.t('groups.collapse'), this.textSecond(), this.chipBg(), () => this.toggleCollapsed(group))
-          this.MiniButton(this.t('groups.delete'), group.id === 'group-default' ? this.textMuted() : '#EF4444',
-            group.id === 'group-default' ? this.elevatedBg() : '#FEF2F2', () => this.removeGroup(group))
+          this.MiniButton(this.t('groups.delete'), group.id === 'group-default' ? this.textMuted() : AppTheme.dangerText(this.themeMode),
+            group.id === 'group-default' ? this.elevatedBg() : this.chipBg(), () => this.removeGroup(group))
         }
         .alignItems(HorizontalAlign.End)
       }

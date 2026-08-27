@@ -1,7 +1,7 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import { ConnectionProfile } from '../common/models/ConnectionProfile';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
-import { createIconColorFilter } from '../common/IconUtils';
+import { createIconColorFilter, iconDefaultColor } from '../common/IconUtils';
 import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
@@ -124,7 +124,7 @@ struct ConnectionHistoryPage {
       .margin({ left: 12 })
       Text(this.t('common.refresh'))
         .fontSize(13)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
         .borderRadius(11)
@@ -164,7 +164,12 @@ struct ConnectionHistoryPage {
       Text(value)
         .fontSize(20)
         .fontWeight(FontWeight.Bold)
-        .fontColor(color)
+        .fontColor(this.textPrimary())
+      Row()
+        .width(22)
+        .height(3)
+        .backgroundColor(color)
+        .borderRadius(2)
       Text(label)
         .fontSize(11)
         .fontColor(this.textSecond())
@@ -181,7 +186,7 @@ struct ConnectionHistoryPage {
           Image($rawfile('settings_timer.svg'))
             .width(20)
             .height(20)
-            .colorFilter(createIconColorFilter(profile.connectionCount > 0 ? this.accentColor : '#DC2626'))
+            .colorFilter(createIconColorFilter(profile.lastErrorMessage.length > 0 ? '#DC2626' : iconDefaultColor(index)))
         }
         .width(38)
         .height(38)
@@ -214,7 +219,7 @@ struct ConnectionHistoryPage {
           if (profile.lastErrorMessage.length > 0) {
             Text(this.t('history.lastFailure') + profile.lastErrorMessage)
               .fontSize(12)
-              .fontColor('#DC2626')
+              .fontColor(AppTheme.dangerText(this.themeMode))
               .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }

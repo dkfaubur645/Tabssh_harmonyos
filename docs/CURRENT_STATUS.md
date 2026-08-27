@@ -1,6 +1,6 @@
 # 当前仓库状态
 
-更新时间：2026-08-26
+更新时间：2026-08-27
 
 ## 定位
 
@@ -8,7 +8,7 @@
 
 ## 当前工程信息
 
-- `oh-package.json5`：`modelVersion` 为 `6.1.1`，工程名为 `10_tabssh_harmonyos`，版本字段为 `0.1.0`。
+- `oh-package.json5`：`modelVersion` 为 `6.1.1`，工程名为 `10_tabssh_harmonyos`；当前调试构建版本由 `AppScope/app.json5` 和 `BuildInfo.ets` 统一为 `0.2.1`，内部升级代码为 `72`，界面不显示内部代码。
 - 技术栈：HarmonyOS ArkTS / ArkUI + Native C++ N-API。
 - 许可证：MIT。
 
@@ -19,7 +19,10 @@
 - 监控：从同一保存设备仓库选择目标，手动连接/断开，保持独立 SSH exec 会话，实时展示 CPU、内存、磁盘、网络和 uptime；设备切换不自动连接。
 - 终端视觉与交互的可复用配置见 `TERMINAL_UI_BASELINE.md`。
 - 扩展键盘采用 75% 自定义半透明按键磨砂；Ctrl/Alt/Shift 支持单独或组合锁定，手机键盘字符及方向/编辑/F1–F12 特殊键发送后自动解除。
-- 未完成：完整 xterm/复杂 TUI 矩阵、私钥认证真机证据、三类转发真实流量、SFTP 大文件与中断恢复、后台长期运行和发布商店流程。
+- 页面配色已统一为明暗自适应语义色；正文不直接使用随机图标色，选中控件使用高对比 `controlBg/controlText`。页面根卡片保持从 Logo/标题栏下方顶部排列，规则见 `COLOR_CONTRAST_AUDIT.md`。
+- 2026-08-27 完成 `0.2.0` 全量构建和 `0.2.1` 增量构建；最新签名 Real HAP SHA256 为 `45709A5E1007C872C311012F1E4ACD424701B7A669EC6C79E28BB29FF01D9588`，arm64 USB 安装、启动、PID、hilog 和 faultlogger 冒烟 9/9 通过。
+- 已通过逻辑审计：所有已注册页面可达，工作台可见动作均有实际路由或服务；IPv4/IPv6 模式已贯通到 native `getaddrinfo` 地址族，连接后脚本已真实写入 PTY。
+- 尚需验证而非界面占位：复杂 TUI 兼容矩阵、私钥认证多服务器证据、三类转发真实流量、SFTP 大文件/中断恢复、后台长期运行和商店发布。
 - 禁止把凭据、签名口令、连接地址或包含隐私的设备日志写入源码、文档和提交记录。
 
 ## 当前分支和备份
@@ -44,3 +47,9 @@
 - HarmonyOS、OpenHarmony、Huawei、SSH、OpenSSH、libssh2 等名称仅用于兼容、构建或平台识别。
 
 任何功能、路径、构建、测试或发布状态变化，都必须同步更新本文件、根 README 和相关专项文档。真实功能只能以端到端证据标记完成。
+## 当前视觉与图标状态
+
+- 界面 SVG 与启动图标统一采用 Iconoir 7.12.1 regular；图标容器无填充背景，线条支持多彩或固定色覆盖。
+- 多彩启动图标按日切换色彩，固定配色保持选择颜色；配色规则见 `DYNAMIC_APP_ICON.md`。
+- 全页面正文使用高对比主题语义色，图标颜色不直接充当正文色；规则和静态检查见 `COLOR_CONTRAST_AUDIT.md`。
+- 工具箱使用紧凑图标网格，运行结果位于全部工具之后；逻辑和可视化规则见 `TOOLBOX_LOGIC_AUDIT.md`。

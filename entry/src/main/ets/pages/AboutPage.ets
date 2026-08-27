@@ -6,7 +6,7 @@ import { createIconColorFilter } from '../common/IconUtils';
 import { AppSettingsRepository, DEBUG_KEEP_SCREEN_ON_KEY, LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
-import { APP_VERSION_CODE, APP_VERSION_NAME, BUILD_TIME } from '../common/BuildInfo';
+import { APP_VERSION_NAME, BUILD_TIME } from '../common/BuildInfo';
 
 @Entry
 @Component
@@ -81,7 +81,7 @@ struct AboutPage {
       Column({ space: 8 }) {
         Text('OpenTabSsh').fontSize(28).fontWeight(FontWeight.Bold).fontColor(this.textPrimary())
         Text(this.t('about.subtitle')).fontSize(15).fontColor(this.textSecond())
-        this.InfoRow(this.t('about.appVersion'), APP_VERSION_NAME + ' (' + APP_VERSION_CODE.toString() + ')')
+        this.InfoRow(this.t('about.appVersion'), APP_VERSION_NAME)
         this.InfoRow(this.t('about.buildTime'), BUILD_TIME)
         this.InfoRow(this.t('about.nativeCore'), this.nativeVersion)
       }
@@ -93,6 +93,7 @@ struct AboutPage {
           Text(this.t('about.keepScreenOnHint')).fontSize(13).fontColor(this.textSecond())
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         Toggle({ type: ToggleType.Switch, isOn: this.debugKeepScreenOn })
+          .selectedColor(AppTheme.switchOn(this.themeMode))
           .onChange((enabled: boolean) => this.setDebugKeepScreenOn(enabled))
       }
       .width('92%').padding(18).backgroundColor(this.cardBg()).borderRadius(18).margin({ top: 12 })
@@ -101,8 +102,8 @@ struct AboutPage {
         Text(this.t('about.goalTitle')).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.textPrimary()).width('100%')
         Text(this.t('about.goalBody'))
           .fontSize(14).fontColor(this.textSecond()).width('100%')
-        Text(this.t('about.pending'))
-          .fontSize(13).fontColor('#D97706').width('100%')
+        Text(this.t('about.capabilitySummary'))
+          .fontSize(13).fontColor(this.textSecond()).width('100%')
       }
       .width('92%').padding(18).backgroundColor(this.cardBg()).borderRadius(18).margin({ top: 12 })
       Blank()

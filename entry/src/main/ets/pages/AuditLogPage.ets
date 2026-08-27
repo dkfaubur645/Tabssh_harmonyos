@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
@@ -277,7 +277,7 @@ struct AuditLogPage {
       .margin({ left: 12 })
       Text(this.t('common.refresh'))
         .fontSize(13)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
         .borderRadius(11)
@@ -285,7 +285,7 @@ struct AuditLogPage {
         .onClick(() => this.reload())
       Text(this.exporting ? this.t('audit.exporting') : this.t('audit.export'))
         .fontSize(13)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
         .borderRadius(11)
@@ -293,7 +293,7 @@ struct AuditLogPage {
         .onClick(() => this.exportLogs())
       Text(this.t('audit.clear'))
         .fontSize(13)
-        .fontColor('#DC2626')
+        .fontColor(AppTheme.dangerText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor('#FEF2F2')
         .borderRadius(11)
@@ -308,9 +308,9 @@ struct AuditLogPage {
   FilterChip(option: AuditFilterOption) {
     Text(this.t(option.titleKey))
       .fontSize(12)
-      .fontColor(this.selectedFilter === option.value ? Color.White : this.textSecond())
+      .fontColor(this.selectedFilter === option.value ? AppTheme.controlText(this.themeMode) : this.textSecond())
       .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-      .backgroundColor(this.selectedFilter === option.value ? this.accentColor : this.chipBg())
+      .backgroundColor(this.selectedFilter === option.value ? AppTheme.controlBg(this.themeMode) : this.chipBg())
       .borderRadius(10)
       .margin({ right: 8, bottom: 8 })
       .onClick(() => this.selectedFilter = option.value)

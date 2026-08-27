@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import { PortForwardRule, TerminalTab } from '../common/models/TerminalModels';
 import { NativeSshCore } from '../common/native/NativeSshCore';
 import { PortForwardManager } from '../common/services/PortForwardManager';
@@ -172,18 +172,18 @@ struct PortForwardPage {
     Row({ space: 6 }) {
       Button(this.t('forward.localL'))
         .layoutWeight(1).height(38).fontSize(13)
-        .fontColor(this.forwardType === 0 ? Color.White : this.textSecond())
-        .backgroundColor(this.forwardType === 0 ? this.accentColor : this.chipBg())
+        .fontColor(this.forwardType === 0 ? AppTheme.controlText(this.themeMode) : this.textSecond())
+        .backgroundColor(this.forwardType === 0 ? AppTheme.iconSoftBg(this.themeMode) : this.chipBg())
         .onClick(() => this.forwardType = 0)
       Button(this.t('forward.remoteR'))
         .layoutWeight(1).height(38).fontSize(13)
-        .fontColor(this.forwardType === 1 ? Color.White : this.textSecond())
-        .backgroundColor(this.forwardType === 1 ? this.accentColor : this.chipBg())
+        .fontColor(this.forwardType === 1 ? AppTheme.controlText(this.themeMode) : this.textSecond())
+        .backgroundColor(this.forwardType === 1 ? AppTheme.iconSoftBg(this.themeMode) : this.chipBg())
         .onClick(() => this.forwardType = 1)
       Button(this.t('forward.socksD'))
         .layoutWeight(1).height(38).fontSize(13)
-        .fontColor(this.forwardType === 2 ? Color.White : this.textSecond())
-        .backgroundColor(this.forwardType === 2 ? this.accentColor : this.chipBg())
+        .fontColor(this.forwardType === 2 ? AppTheme.controlText(this.themeMode) : this.textSecond())
+        .backgroundColor(this.forwardType === 2 ? AppTheme.iconSoftBg(this.themeMode) : this.chipBg())
         .onClick(() => this.forwardType = 2)
     }
     .width('100%')
@@ -194,14 +194,14 @@ struct PortForwardPage {
     Column({ space: 6 }) {
       Text(this.t('forward.sessionTitle')).fontSize(12).fontColor(this.textSecond()).width('100%')
       if (this.connectedTabs().length === 0) {
-        Text(this.t('forward.noSession')).fontSize(13).fontColor('#D92D20').width('100%')
+        Text(this.t('forward.noSession')).fontSize(13).fontColor(AppTheme.dangerText(this.themeMode)).width('100%')
       } else {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.connectedTabs(), (tab: TerminalTab) => {
             Button(tab.title)
               .height(34).fontSize(12).margin({ right: 6, bottom: 4 })
-              .fontColor(this.selectedSessionId === tab.sessionId ? Color.White : this.textSecond())
-              .backgroundColor(this.selectedSessionId === tab.sessionId ? this.accentColor : this.chipBg())
+              .fontColor(this.selectedSessionId === tab.sessionId ? AppTheme.controlText(this.themeMode) : this.textSecond())
+              .backgroundColor(this.selectedSessionId === tab.sessionId ? AppTheme.iconSoftBg(this.themeMode) : this.chipBg())
               .onClick(() => this.selectedSessionId = tab.sessionId)
           }, (tab: TerminalTab) => tab.id)
         }
@@ -248,7 +248,8 @@ struct PortForwardPage {
                 .fontSize(12).fontColor(this.textSecond()).width('100%')
             }
             Button(this.busy ? this.t('forward.busy') : this.t('forward.start'))
-              .width('100%').height(42).enabled(!this.busy).backgroundColor(this.accentColor)
+              .width('100%').height(42).enabled(!this.busy).fontColor(AppTheme.controlText(this.themeMode))
+              .backgroundColor(AppTheme.iconSoftBg(this.themeMode))
               .onClick(() => this.startForward())
           }
           .width('92%').padding(14).backgroundColor(this.cardBg()).borderRadius(16).margin({ top: 8 })
@@ -268,10 +269,9 @@ struct PortForwardPage {
                 Row() {
                   Row() {
                     Image($rawfile('settings_router.svg')).width(21).height(21)
-                      .colorFilter(createIconColorFilter('#FFFFFF'))
+                      .colorFilter(createIconColorFilter(rule.type === 'remote' ? '#6554D9' : this.accentColor))
                   }
                   .width(36).height(36).justifyContent(FlexAlign.Center)
-                  .backgroundColor(rule.type === 'remote' ? '#6554D9' : this.accentColor).borderRadius(10)
                   Column({ space: 2 }) {
                     Text(this.typeTitle(rule)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
                     Text(this.ruleDetail(rule)).fontSize(11).fontColor(this.textSecond()).maxLines(1)

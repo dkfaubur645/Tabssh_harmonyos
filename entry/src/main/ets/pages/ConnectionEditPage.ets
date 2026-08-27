@@ -3,7 +3,8 @@ import promptAction from '@ohos.promptAction';
 import picker from '@ohos.file.picker';
 import fs from '@ohos.file.fs';
 import common from '@ohos.app.ability.common';
-import { ConnectionProfile, createEmptyConnectionProfile, AUTH_PASSWORD, AUTH_PRIVATE_KEY } from '../common/models/ConnectionProfile';
+import { ConnectionProfile, createEmptyConnectionProfile, AUTH_PASSWORD, AUTH_PRIVATE_KEY,
+  IP_MODE_AUTO, IP_MODE_IPV4, IP_MODE_IPV6 } from '../common/models/ConnectionProfile';
 import { ConnectionGroup } from '../common/models/ConnectionGroup';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
@@ -143,8 +144,8 @@ struct ConnectionEditPage {
     Button(group.name)
       .height(34)
       .fontSize(13)
-      .fontColor(this.profile.groupId === group.id ? Color.White : this.textSecond())
-      .backgroundColor(this.profile.groupId === group.id ? this.accentColor : this.chipBg())
+      .fontColor(this.profile.groupId === group.id ? AppTheme.controlText(this.themeMode) : this.textSecond())
+      .backgroundColor(this.profile.groupId === group.id ? AppTheme.controlBg(this.themeMode) : this.chipBg())
       .borderRadius(12)
       .margin({ right: 8, bottom: 8 })
       .onClick(() => this.profile.groupId = group.id)
@@ -153,7 +154,8 @@ struct ConnectionEditPage {
   build() {
     Column() {
       Row() {
-        Button(this.t('common.back')).onClick(() => router.back())
+        Button(this.t('common.back')).fontColor(AppTheme.controlText(this.themeMode))
+          .backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => router.back())
         Text(this.t(this.isEditing ? 'edit.titleEdit' : 'edit.titleNew'))
           .fontSize(24)
           .fontWeight(FontWeight.Bold)
@@ -188,7 +190,7 @@ struct ConnectionEditPage {
             if (this.groups.length === 0) {
               Text(this.t('edit.groupEmpty'))
                 .fontSize(12)
-                .fontColor('#F59E0B')
+                .fontColor(AppTheme.warningText(this.themeMode))
                 .width('100%')
                 .margin({ bottom: 8 })
             } else {
@@ -209,11 +211,13 @@ struct ConnectionEditPage {
           Row() {
             Button(this.t('edit.password'))
               .layoutWeight(1)
-              .backgroundColor(this.profile.authType === AUTH_PASSWORD ? this.accentColor : this.textMuted())
+              .fontColor(this.profile.authType === AUTH_PASSWORD ? AppTheme.controlText(this.themeMode) : this.textSecond())
+              .backgroundColor(this.profile.authType === AUTH_PASSWORD ? AppTheme.controlBg(this.themeMode) : this.chipBg())
               .onClick(() => this.profile.authType = AUTH_PASSWORD)
             Button(this.t('edit.privateKey'))
               .layoutWeight(1)
-              .backgroundColor(this.profile.authType === AUTH_PRIVATE_KEY ? this.accentColor : this.textMuted())
+              .fontColor(this.profile.authType === AUTH_PRIVATE_KEY ? AppTheme.controlText(this.themeMode) : this.textSecond())
+              .backgroundColor(this.profile.authType === AUTH_PRIVATE_KEY ? AppTheme.controlBg(this.themeMode) : this.chipBg())
               .margin({ left: 8 })
               .onClick(() => this.profile.authType = AUTH_PRIVATE_KEY)
           }
@@ -227,6 +231,7 @@ struct ConnectionEditPage {
           } else {
             Button(this.profile.privateKeyPath.length > 0 ? this.t('edit.reimportKey') : this.t('edit.importKey'))
               .width('100%')
+              .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
               .onClick(() => this.importPrivateKey())
               .margin({ bottom: 8 })
             TextInput({ text: this.profile.privateKeyPath, placeholder: this.t('edit.noKey') })
@@ -235,6 +240,7 @@ struct ConnectionEditPage {
             if (this.profile.privateKeyPath.length > 0) {
               Button(this.t('edit.deleteKey'))
                 .width('100%')
+                .fontColor(AppTheme.dangerText(this.themeMode)).backgroundColor(this.chipBg())
                 .onClick(() => this.clearPrivateKey())
                 .margin({ bottom: 8 })
             }
@@ -253,7 +259,7 @@ struct ConnectionEditPage {
 
           Text(this.t('edit.credentialHint'))
             .fontSize(12)
-            .fontColor('#F59E0B')
+            .fontColor(AppTheme.warningText(this.themeMode))
             .width('100%')
             .margin({ bottom: 10 })
 
@@ -265,10 +271,11 @@ struct ConnectionEditPage {
                 .width('100%')
               Text(this.profile.hostKeyFingerprint)
                 .fontSize(12)
-                .fontColor('#38BDF8')
+                .fontColor(AppTheme.infoText(this.themeMode))
                 .width('100%')
                 .margin({ top: 4, bottom: 6 })
               Button(this.t('edit.clearTrust'))
+                .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
                 .onClick(() => this.profile.hostKeyFingerprint = '')
             }
             .width('100%')
@@ -278,6 +285,24 @@ struct ConnectionEditPage {
           TextInput({ text: this.profile.terminalType, placeholder: this.t('edit.terminalTypePlaceholder') })
             .onChange((value: string) => this.profile.terminalType = value)
             .margin({ bottom: 10 })
+          Column({ space: 8 }) {
+            Text(this.t('edit.ipMode')).fontSize(13).fontColor(this.textMuted()).width('100%')
+            Row({ space: 8 }) {
+              Button(this.t('edit.ipAuto')).layoutWeight(1).height(36).fontSize(12)
+                .backgroundColor(this.profile.ipMode === IP_MODE_AUTO ? AppTheme.controlBg(this.themeMode) : this.chipBg())
+                .fontColor(this.profile.ipMode === IP_MODE_AUTO ? AppTheme.controlText(this.themeMode) : this.textSecond())
+                .onClick(() => this.profile.ipMode = IP_MODE_AUTO)
+              Button('IPv4').layoutWeight(1).height(36).fontSize(12)
+                .backgroundColor(this.profile.ipMode === IP_MODE_IPV4 ? AppTheme.controlBg(this.themeMode) : this.chipBg())
+                .fontColor(this.profile.ipMode === IP_MODE_IPV4 ? AppTheme.controlText(this.themeMode) : this.textSecond())
+                .onClick(() => this.profile.ipMode = IP_MODE_IPV4)
+              Button('IPv6').layoutWeight(1).height(36).fontSize(12)
+                .backgroundColor(this.profile.ipMode === IP_MODE_IPV6 ? AppTheme.controlBg(this.themeMode) : this.chipBg())
+                .fontColor(this.profile.ipMode === IP_MODE_IPV6 ? AppTheme.controlText(this.themeMode) : this.textSecond())
+                .onClick(() => this.profile.ipMode = IP_MODE_IPV6)
+            }.width('100%')
+          }
+          .width('100%').padding(12).backgroundColor(this.cardBg()).borderRadius(14).margin({ bottom: 10 })
           TextInput({ text: this.profile.postConnectScript, placeholder: this.t('edit.scriptPlaceholder') })
             .onChange((value: string) => this.profile.postConnectScript = value)
             .margin({ bottom: 10 })
@@ -289,6 +314,7 @@ struct ConnectionEditPage {
           Button(this.t('common.save'))
             .width('100%')
             .height(44)
+            .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
             .onClick(() => this.save())
         }
         .padding(16)

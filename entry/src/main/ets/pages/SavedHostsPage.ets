@@ -1,4 +1,4 @@
-import router from '@ohos.router';
+﻿import router from '@ohos.router';
 import promptAction from '@ohos.promptAction';
 import { ConnectionProfile } from '../common/models/ConnectionProfile';
 import {
@@ -17,7 +17,7 @@ import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
-import { createIconColorFilter } from '../common/IconUtils';
+import { createIconColorFilter, iconDefaultColor } from '../common/IconUtils';
 
 interface SortChipItem {
   titleKey: string;
@@ -330,7 +330,7 @@ struct SavedHostsPage {
       .margin({ left: 12 })
       Text(this.t('common.add'))
         .fontSize(13)
-        .fontColor(this.accentColor)
+        .fontColor(AppTheme.controlText(this.themeMode))
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
         .backgroundColor(this.iconSoftBg())
         .borderRadius(11)
@@ -345,10 +345,10 @@ struct SavedHostsPage {
   FilterChip(title: string, selected: boolean, action: () => void) {
     Text(title)
       .fontSize(12)
-      .fontColor(selected ? Color.White : this.textSecond())
+      .fontColor(selected ? AppTheme.controlText(this.themeMode) : this.textSecond())
       .fontWeight(selected ? FontWeight.Medium : FontWeight.Regular)
       .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-      .backgroundColor(selected ? this.accentColor : this.chipBg())
+      .backgroundColor(selected ? AppTheme.controlBg(this.themeMode) : this.chipBg())
       .borderRadius(12)
       .margin({ right: 8, bottom: 6 })
       .onClick(action)
@@ -361,7 +361,7 @@ struct SavedHostsPage {
       if (this.matchStart(value) >= 0) {
         Span(this.matchBefore(value)).fontColor(fontColor)
         Span(this.matchText(value))
-          .fontColor(this.accentColor)
+          .fontColor(AppTheme.controlText(this.themeMode))
           .fontWeight(FontWeight.Medium)
           .textBackgroundStyle({ color: this.highlightBg() })
         Span(this.matchAfter(value)).fontColor(fontColor)
@@ -494,12 +494,12 @@ struct SavedHostsPage {
         if (this.bulkMode) {
           Text(this.isProfileSelected(profile.id) ? this.t('connections.selected') : this.t('connections.unselected'))
             .fontSize(11)
-            .fontColor(this.isProfileSelected(profile.id) ? Color.White : this.textSecond())
+            .fontColor(this.isProfileSelected(profile.id) ? AppTheme.controlText(this.themeMode) : this.textSecond())
             .fontWeight(FontWeight.Medium)
             .width(38)
             .height(28)
             .textAlign(TextAlign.Center)
-            .backgroundColor(this.isProfileSelected(profile.id) ? this.accentColor : this.chipBg())
+            .backgroundColor(this.isProfileSelected(profile.id) ? AppTheme.controlBg(this.themeMode) : this.chipBg())
             .borderRadius(9)
             .margin({ right: 8 })
             .onClick(() => this.toggleProfileSelected(profile))
@@ -508,13 +508,11 @@ struct SavedHostsPage {
           Image($rawfile('settings_server.svg'))
             .width(22)
             .height(22)
-            .colorFilter(createIconColorFilter(this.accentColor))
+            .colorFilter(createIconColorFilter(iconDefaultColor(index)))
         }
         .width(38)
         .height(38)
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.iconSoftBg())
-        .borderRadius(12)
         .margin({ right: 10 })
 
         Column({ space: 3 }) {
@@ -526,7 +524,7 @@ struct SavedHostsPage {
             if (profile.favorite) {
               Text(this.t('common.favorite'))
                 .fontSize(10)
-                .fontColor('#F59E0B')
+                .fontColor(AppTheme.warningText(this.themeMode))
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.favoriteBg())
                 .borderRadius(8)
@@ -535,7 +533,7 @@ struct SavedHostsPage {
             if (this.matchedField(profile).length > 0) {
               Text(this.matchedField(profile))
                 .fontSize(10)
-                .fontColor(this.accentColor)
+                .fontColor(AppTheme.controlText(this.themeMode))
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.iconSoftBg())
                 .borderRadius(8)
@@ -557,14 +555,14 @@ struct SavedHostsPage {
           if (!this.bulkMode) {
             Text(profile.favorite ? this.t('common.unfavorite') : this.t('common.favorite'))
               .fontSize(12)
-              .fontColor(profile.favorite ? '#F59E0B' : this.textSecond())
+              .fontColor(profile.favorite ? AppTheme.warningText(this.themeMode) : this.textSecond())
               .padding({ left: 9, right: 9, top: 5, bottom: 5 })
               .backgroundColor(profile.favorite ? this.favoriteBg() : this.chipBg())
               .borderRadius(9)
               .onClick(() => this.toggleFavorite(profile))
             Text(this.t('common.connect'))
               .fontSize(13)
-              .fontColor(this.accentColor)
+              .fontColor(AppTheme.controlText(this.themeMode))
               .padding({ left: 10, right: 10, top: 6, bottom: 6 })
               .backgroundColor(this.iconSoftBg())
               .borderRadius(10)
@@ -579,7 +577,7 @@ struct SavedHostsPage {
           } else {
             Text(this.isProfileSelected(profile.id) ? this.t('connections.cancelSelect') : this.t('connections.select'))
               .fontSize(12)
-              .fontColor(this.accentColor)
+              .fontColor(AppTheme.controlText(this.themeMode))
               .padding({ left: 8, right: 8, top: 6, bottom: 6 })
               .backgroundColor(this.iconSoftBg())
               .borderRadius(10)
