@@ -71,8 +71,10 @@ struct LanTransferPage {
   private async stop(): Promise<void> { const server = this.server; this.server = undefined; if (server !== undefined) { try { await server.close(); } catch (error) {} } this.running = false; this.status = this.t('lanTransfer.stopped'); }
   aboutToDisappear(): void { this.stop(); }
   build() {
-    Column() {
-      Row() { Button(this.t('common.back')).fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => router.back()); Text(this.t('lanTransfer.title')).fontSize(22).fontWeight(FontWeight.Bold).margin({ left: 12 }) }.width('100%').height(58).padding({ left: 14, right: 14 })
+    Stack({ alignContent: Alignment.Top }) {
+      Row() { Button(this.t('common.back')).fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => router.back()); Text(this.t('lanTransfer.title')).fontSize(22).fontWeight(FontWeight.Bold).margin({ left: 12 }) }.width('100%').height(50).padding({ left: 14, right: 14 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) }).zIndex(2)
+      Scroll() { Column() { Blank().height(50)
       Column({ space: 12 }) {
         Button(this.fileName.length > 0 ? this.fileName : this.t('lanTransfer.choose')).width('100%').enabled(!this.running).fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => this.chooseFile())
         TextInput({ text: this.portText, placeholder: '8088' }).type(InputType.Number).enabled(!this.running).onChange((v: string) => this.portText = v)
@@ -82,6 +84,9 @@ struct LanTransferPage {
         Text(this.t('lanTransfer.downloads') + this.downloads.toString()).fontSize(13).width('100%')
         Text(this.t('lanTransfer.hint')).fontSize(12).fontColor(AppTheme.textSecond(this.themeMode)).width('100%')
       }.width('92%').padding(16).margin({ top: 12 }).backgroundColor(AppTheme.cardBg(this.themeMode)).borderRadius(16)
-    }.width('100%').height('100%').alignItems(HorizontalAlign.Center).padding({ top: this.topInset, bottom: this.bottomInset }).backgroundColor(AppTheme.pageBg(this.themeMode))
+      Blank().height(20) }.width('100%').alignItems(HorizontalAlign.Center)
+        .justifyContent(FlexAlign.Start).constraintSize({ minHeight: '100%' }) }
+        .width('100%').height('100%').edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true }).zIndex(1)
+    }.width('100%').height('100%').alignContent(Alignment.Top).padding({ top: this.topInset, bottom: this.bottomInset }).backgroundColor(AppTheme.pageBg(this.themeMode))
   }
 }

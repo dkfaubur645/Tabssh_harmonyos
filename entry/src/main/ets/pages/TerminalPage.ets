@@ -4,16 +4,18 @@ import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { TerminalTab } from '../common/models/TerminalModels';
 import { TerminalSessionManager } from '../common/services/TerminalSessionManager';
 import { createIconColorFilter } from '../common/IconUtils';
-import { NativeSshCore } from '../common/native/NativeSshCore';
+import { NativeJsonResult, NativeSshCore } from '../common/native/NativeSshCore';
 import { TerminalEmulator, TerminalRenderLine, TerminalRenderRun } from '../common/terminal/TerminalEmulator';
 import connection from '@ohos.net.connection';
 import inputMethod from '@ohos.inputMethod';
 import { KeyboardAvoidMode } from '@ohos.arkui.UIContext';
 import { BusinessError } from '@ohos.base';
-import { LANG_EN, LANG_ZH, TERMINAL_EXTRA_KEYS_KEY, TERMINAL_FONT_FAMILY_KEY, TERMINAL_FONT_SIZE_KEY,
-  THEME_LIGHT } from '../common/AppSettings';
+import { AppSettingsRepository, ICON_COLORFUL, LANG_EN, LANG_ZH, TERMINAL_EXTRA_KEYS_KEY, TERMINAL_FONT_COLOR_KEY,
+  TERMINAL_FONT_FAMILY_KEY, TERMINAL_FONT_SIZE_KEY, TERMINAL_THEME_KEY,
+  THEME_APP, THEME_DARK, THEME_LIGHT } from '../common/AppSettings';
 import { AppTheme } from '../common/AppTheme';
 import { I18n } from '../common/I18n';
+import common from '@ohos.app.ability.common';
 
 @Entry
 @Component
@@ -33,8 +35,17 @@ struct TerminalPage {
   @StorageLink('avoidKeyboardHeight') avoidKeyboardHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
   @StorageLink('appLanguage') language: string = LANG_ZH;
-  @StorageLink(TERMINAL_FONT_SIZE_KEY) terminalFontSizeMode: string = 'medium';
-  @StorageLink(TERMINAL_FONT_FAMILY_KEY) terminalFontFamily: string = 'monospace';
+  @StorageLink(TERMINAL_FONT_SIZE_KEY)
+  @Watch('onTerminalFontSizeChanged')
+  terminalFontSizeMode: string = 'medium';
+  @StorageLink(TERMINAL_FONT_FAMILY_KEY)
+  @Watch('onTerminalFontFamilyChanged')
+  terminalFontFamily: string = 'monospace';
+  @StorageLink(TERMINAL_THEME_KEY) terminalThemeMode: string = THEME_APP;
+  @StorageLink(TERMINAL_FONT_COLOR_KEY)
+  @Watch('onTerminalFontColorChanged')
+  terminalFontColorMode: string = ICON_COLORFUL;
+  @State sessionTerminalFontColor: string = '#38BDF8';
   @StorageLink(TERMINAL_EXTRA_KEYS_KEY) terminalExtraKeysEnabled: boolean = true;
   private activeProfile: ConnectionProfile | undefined = undefined;
   private emulator: TerminalEmulator = new TerminalEmulator(80, 24);
@@ -63,6 +74,9 @@ struct TerminalPage {
   private terminalTouchMoved: boolean = false;
   private terminalStableHeight: number = 0;
   private terminalStableWidth: number = 0;
+  private localMode: boolean = false;
+  private localChannelId: string = '';
+  private reflowOnNextResize: boolean = false;
 
   private t(key: string): string {
     return I18n.t(this.language, key);
@@ -77,25 +91,55 @@ struct TerminalPage {
   }
 
   private shellBg(): string {
-    return AppTheme.isDark(this.themeMode) ? '#000000' : '#FFFFFF';
+    return this.terminalIsDark() ? '#000000' : '#FFFFFF';
+  }
+
+  private terminalIsDark(): boolean {
+    if (this.terminalThemeMode === THEME_APP) return AppTheme.isDark(this.themeMode);
+    return this.terminalThemeMode === THEME_DARK;
   }
 
   private terminalFontSize(): number {
-    if (this.terminalFontSizeMode === 'small') return 10.5;
-    if (this.terminalFontSizeMode === 'large') return 13;
-    return 11.5;
+    const scale: number = AppSettingsRepository.appFontScale();
+    if (this.terminalFontSizeMode === 'extraSmall') return 9.2 / scale;
+    if (this.terminalFontSizeMode === 'small') return 10.5 / scale;
+    if (this.terminalFontSizeMode === 'large') return 13 / scale;
+    return 11.5 / scale;
   }
 
   private terminalLineHeight(): number {
-    if (this.terminalFontSizeMode === 'small') return 12.5;
-    if (this.terminalFontSizeMode === 'large') return 15;
-    return 13.5;
+    const scale: number = AppSettingsRepository.appFontScale();
+    if (this.terminalFontSizeMode === 'extraSmall') return 11 / scale;
+    if (this.terminalFontSizeMode === 'small') return 12.5 / scale;
+    if (this.terminalFontSizeMode === 'large') return 15 / scale;
+    return 13.5 / scale;
   }
 
   private terminalCellWidth(): number {
-    if (this.terminalFontSizeMode === 'small') return 6.3;
-    if (this.terminalFontSizeMode === 'large') return 7.8;
-    return 6.9;
+    const scale: number = AppSettingsRepository.appFontScale();
+    if (this.terminalFontSizeMode === 'extraSmall') return 4.75 / scale;
+    if (this.terminalFontSizeMode === 'small') return 5.45 / scale;
+    if (this.terminalFontSizeMode === 'large') return 6.8 / scale;
+    return 6.0 / scale;
+  }
+
+  private measuredTerminalCellWidth(): number {
+    const sample: string = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    try {
+      const measuredPx: number = this.getUIContext().getMeasureUtils().measureText({
+        textContent: sample,
+        fontSize: this.terminalFontSize(),
+        fontFamily: this.terminalFontFamily,
+        letterSpacing: -0.62
+      });
+      const measuredVp: number = px2vp(measuredPx);
+      // MeasureUtils measures a plain Text node. Terminal output is composed from styled Span runs;
+      // on current HarmonyOS builds their actual glyph advance is about 82% of the plain-text metric.
+      // Calibrated against the device viewport so PTY columns use the full terminal width.
+      if (Number.isFinite(measuredVp) && measuredVp > 0) return measuredVp * 0.82 / sample.length;
+    } catch (error) {
+    }
+    return this.terminalCellWidth();
   }
 
   private controlBg(): string {
@@ -103,16 +147,67 @@ struct TerminalPage {
   }
 
   private terminalForeground(color: string): string {
-    if (AppTheme.isDark(this.themeMode)) return color;
+    if (this.terminalIsDark()) return color;
     if (color === '#D1FAE5' || color === '#FFFFFF' || color === '#E5E5E5' || color === '#F5F543') {
       return '#111827';
     }
     return color;
   }
 
+  private configuredTerminalForeground(fallback: string): string {
+    if (this.terminalFontColorMode === ICON_COLORFUL) return this.sessionTerminalFontColor;
+    if (!this.terminalIsDark() && this.terminalFontColorMode === '#E5E7EB') return '#374151';
+    return this.terminalFontColorMode.length > 0 ? this.terminalFontColorMode : this.terminalForeground(fallback);
+  }
+
+  private chooseSessionTerminalFontColor(): void {
+    const darkColors: string[] = ['#38BDF8', '#34D399', '#A78BFA', '#FB923C', '#F472B6', '#E5E7EB'];
+    const lightColors: string[] = ['#0369A1', '#047857', '#6D28D9', '#C2410C', '#BE185D', '#1F2937'];
+    const colors: string[] = this.terminalIsDark() ? darkColors : lightColors;
+    const candidates: string[] = colors.filter((color: string) => color !== this.sessionTerminalFontColor);
+    const available: string[] = candidates.length > 0 ? candidates : colors;
+    this.sessionTerminalFontColor = available[Math.floor(Math.random() * available.length)];
+  }
+
+  private onTerminalFontColorChanged(): void {
+    if (this.terminalFontColorMode === ICON_COLORFUL) this.chooseSessionTerminalFontColor();
+  }
+
+  private onTerminalFontSizeChanged(): void {
+    if (this.terminalStableWidth <= 0 || this.terminalStableHeight <= 0) return;
+    // 字号变化不会触发终端容器的 onAreaChange，必须主动重算 PTY 的行列数，
+    // 否则较小字号仍沿用旧列数，右侧会留下明显空白。
+    this.pendingColumns = -1;
+    this.pendingRows = -1;
+    this.reflowOnNextResize = true;
+    this.updateTerminalSize(this.terminalStableWidth,
+      Math.max(1, this.terminalStableHeight - this.avoidKeyboardHeight));
+  }
+
+  private onTerminalFontFamilyChanged(): void {
+    this.onTerminalFontSizeChanged();
+  }
+
   private scrollToLatest(force: boolean = false): void {
     if (this.terminalTouching && !force) return;
-    setTimeout((): void => this.terminalScroller.scrollEdge(Edge.Bottom), 0);
+    setTimeout((): void => {
+      // The emulator pads renderLines() to the negotiated PTY row count. Those
+      // trailing empty rows are layout cells, not real output; counting them
+      // makes a three-line prompt look like a full screen and scrolls away the
+      // header spacer. Base the decision on meaningful rendered text instead.
+      const meaningfulText: string = this.terminalText.replace(/\s+$/, '');
+      const lineCount: number = Math.max(1, meaningfulText.split('\n').length);
+      const headerInset: number = this.avoidStatusBarHeight + 54;
+      const bottomInset: number = this.terminalExtraKeysEnabled ? 66 : 12;
+      const visibleHeight: number = Math.max(1,
+        this.terminalStableHeight - this.avoidKeyboardHeight - headerInset - bottomInset);
+      const outputHeight: number = lineCount * this.terminalLineHeight();
+      // scrollEdge(Bottom) also consumes the header spacer when only a few
+      // lines are present (especially after the IME shrinks the viewport).
+      // Keep short output at the top boundary below the logo; only follow the
+      // bottom once the terminal output genuinely exceeds the visible area.
+      this.terminalScroller.scrollEdge(outputHeight > visibleHeight ? Edge.Bottom : Edge.Top);
+    }, 0);
   }
 
   private displayTitle(): string {
@@ -130,9 +225,20 @@ struct TerminalPage {
   }
 
   aboutToAppear(): void {
+    this.chooseSessionTerminalFontColor();
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     if (this.status.length === 0) {
       this.status = this.t('terminal.notConnected');
+    }
+    const params = router.getParams() as Record<string, string>;
+    this.localMode = params !== undefined && params['mode'] === 'local';
+    if (this.localMode) {
+      this.title = this.t('localTerminal.title');
+      this.status = this.t('localTerminal.starting');
+      this.tabId = 'local';
+      this.startPolling();
+      this.startLocalShell();
+      return;
     }
     this.startNetworkMonitoring();
     if (this.tabId.length > 0) {
@@ -143,7 +249,6 @@ struct TerminalPage {
         return;
       }
     }
-    const params = router.getParams() as Record<string, string>;
     let profile: ConnectionProfile | undefined = undefined;
     if (params !== undefined && params['profileId'] !== undefined) {
       profile = ProfileRepository.getWithCredentials(params['profileId']);
@@ -364,6 +469,14 @@ struct TerminalPage {
     const requestedTabId: string = this.tabId;
     this.pollInFlight = true;
     try {
+      if (this.localMode) {
+        if (this.localChannelId.length > 0) {
+          const result: NativeJsonResult = await NativeSshCore.readLocalShell(this.localChannelId);
+          this.consumeLocalOutput(result.data);
+          if (result.message === 'eof' || !result.ok) this.status = this.t('localTerminal.closed');
+        }
+        return;
+      }
       const updated: TerminalTab | undefined = await TerminalSessionManager.poll(requestedTabId);
       if (updated !== undefined && this.tabId === requestedTabId) {
         this.updateFromTab(updated);
@@ -390,7 +503,12 @@ struct TerminalPage {
     }
     if (this.tabId.length > 0) {
       this.intentionalClose = true;
-      TerminalSessionManager.close(this.tabId);
+      if (this.localMode && this.localChannelId.length > 0) {
+        NativeSshCore.closeLocalShell(this.localChannelId);
+        this.localChannelId = '';
+      } else {
+        TerminalSessionManager.close(this.tabId);
+      }
       this.tabId = '';
     }
   }
@@ -455,6 +573,27 @@ struct TerminalPage {
     this.command = '';
   }
 
+  private async startLocalShell(): Promise<void> {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      this.localChannelId = await NativeSshCore.openLocalShell(
+        context.filesDir, this.pendingColumns, this.pendingRows);
+      this.status = this.localChannelId.startsWith('sandbox-') ? this.t('localTerminal.sandboxReady') :
+        (this.localChannelId.length > 0 ? this.t('localTerminal.ready') : this.t('localTerminal.unavailable'));
+    } catch (error) {
+      this.status = this.t('localTerminal.unavailable');
+    }
+  }
+
+  private consumeLocalOutput(output: string): void {
+    if (output.length === 0) return;
+    this.manualScrollBrowsing = false;
+    this.emulator.consume(output);
+    this.terminalText = this.emulator.render();
+    this.terminalLines = this.emulator.renderLines();
+    this.scrollToLatest();
+  }
+
   private onTerminalInputChanged(value: string): void {
     if (value.length > this.command.length) {
       this.queueTerminalInput(this.applyPendingCtrl(value.substring(this.command.length)));
@@ -512,6 +651,10 @@ struct TerminalPage {
     this.pendingInput = '';
     this.inputInFlight = true;
     try {
+      if (this.localMode) {
+        if (this.localChannelId.length > 0) await NativeSshCore.writeLocalShell(this.localChannelId, sequence);
+        return;
+      }
       const updated: TerminalTab | undefined = await TerminalSessionManager.writeRaw(requestedTabId, sequence);
       if (updated !== undefined && this.tabId === requestedTabId) {
         this.updateFromTab(updated);
@@ -535,6 +678,10 @@ struct TerminalPage {
     this.pendingResponses = '';
     this.responseInFlight = true;
     try {
+      if (this.localMode) {
+        if (this.localChannelId.length > 0) await NativeSshCore.writeLocalShell(this.localChannelId, responses);
+        return;
+      }
       const updated: TerminalTab | undefined = await TerminalSessionManager.writeRaw(requestedTabId, responses);
       if (updated !== undefined && this.tabId === requestedTabId) this.updateFromTab(updated);
     } catch (error) {
@@ -601,6 +748,7 @@ struct TerminalPage {
     if (altUsed && (key === 'Enter' || key === 'Backspace' || key === 'Esc' || key === 'Tab') &&
       sequence.length > 0) sequence = '\u001b' + sequence;
     this.sendControl(sequence);
+    if (key === 'Enter') this.command = '';
   }
 
   private focusTerminalInput(): void {
@@ -692,13 +840,31 @@ struct TerminalPage {
     }
     this.terminalStableWidth = width;
     this.terminalStableHeight = Math.max(this.terminalStableHeight, height + this.avoidKeyboardHeight);
-    const columns: number = Math.max(20, Math.min(300, Math.floor(width / this.terminalCellWidth())));
+    // Keep a very small visual gutter without advertising columns that the
+    // rendered Text node cannot actually fit. The terminal output itself uses
+    // 2vp on each side, so PTY sizing must subtract the same 4vp.
+    const usableWidth: number = Math.max(1, width - 4);
+    const columns: number = Math.max(20, Math.min(300, Math.floor(usableWidth / this.measuredTerminalCellWidth())));
     const rows: number = Math.max(5, Math.min(120, Math.floor(this.terminalStableHeight /
       (this.terminalLineHeight() + 1))));
     if (columns === this.pendingColumns && rows === this.pendingRows) return;
     this.pendingColumns = columns;
     this.pendingRows = rows;
-    this.emulator.resize(columns, rows);
+    if (this.reflowOnNextResize && !this.localMode && this.tabId.length > 0) {
+      const currentTab: TerminalTab | undefined = TerminalSessionManager.getTab(this.tabId);
+      if (currentTab !== undefined) {
+        const rebuilt: TerminalEmulator = new TerminalEmulator(columns, rows);
+        rebuilt.consume(currentTab.buffer);
+        rebuilt.drainResponses();
+        this.emulator = rebuilt;
+        this.consumedLength = currentTab.buffer.length;
+      } else {
+        this.emulator.resize(columns, rows);
+      }
+    } else {
+      this.emulator.resize(columns, rows);
+    }
+    this.reflowOnNextResize = false;
     this.terminalText = this.emulator.render();
     this.terminalLines = this.emulator.renderLines();
     this.flushTerminalResize();
@@ -706,6 +872,12 @@ struct TerminalPage {
 
   private async flushTerminalResize(): Promise<void> {
     if (this.resizeInFlight || this.tabId.length === 0) return;
+    if (this.localMode) {
+      if (this.localChannelId.length > 0) {
+        await NativeSshCore.resizeLocalShell(this.localChannelId, this.pendingColumns, this.pendingRows);
+      }
+      return;
+    }
     const tab: TerminalTab | undefined = TerminalSessionManager.getTab(this.tabId);
     if (tab === undefined || !tab.connected ||
       (tab.cols === this.pendingColumns && tab.rows === this.pendingRows)) return;
@@ -733,18 +905,20 @@ struct TerminalPage {
   terminalOutput() {
     if (this.terminalLines.length === 0) {
       Text(this.terminalText)
-        .fontFamily('monospace')
-        .fontSize(12)
-        .lineHeight(14)
-        .letterSpacing(-0.35)
-        .fontColor(AppTheme.isDark(this.themeMode) ? '#D1FAE5' : '#111827')
+        .width('100%')
+        .textAlign(TextAlign.Start)
+        .fontFamily(this.terminalFontFamily)
+        .fontSize(this.terminalFontSize())
+        .lineHeight(this.terminalLineHeight())
+        .letterSpacing(-0.52)
+        .fontColor(this.configuredTerminalForeground('#D1FAE5'))
         .copyOption(CopyOptions.LocalDevice)
     } else {
       Text() {
         ForEach(this.terminalLines, (line: TerminalRenderLine, lineIndex: number) => {
           ForEach(line.runs, (run: TerminalRenderRun) => {
             Span(run.text)
-              .fontColor(run.cursor ? '#0A84FF' : this.terminalForeground(run.foreground))
+              .fontColor(run.cursor ? '#0A84FF' : this.configuredTerminalForeground(run.foreground))
               .backgroundColor(Color.Transparent)
               .fontWeight(run.bold ? FontWeight.Bold : FontWeight.Normal)
               .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
@@ -759,10 +933,12 @@ struct TerminalPage {
           }
         })
       }
+      .width('100%')
+      .textAlign(TextAlign.Start)
       .fontFamily(this.terminalFontFamily)
       .fontSize(this.terminalFontSize())
       .lineHeight(this.terminalLineHeight())
-      .letterSpacing(-0.45)
+      .letterSpacing(-0.62)
       .copyOption(CopyOptions.LocalDevice)
     }
   }
@@ -771,7 +947,12 @@ struct TerminalPage {
     this.intentionalClose = true;
     this.cancelReconnectTimer();
     if (this.tabId.length > 0) {
-      TerminalSessionManager.close(this.tabId);
+      if (this.localMode && this.localChannelId.length > 0) {
+        NativeSshCore.closeLocalShell(this.localChannelId);
+        this.localChannelId = '';
+      } else {
+        TerminalSessionManager.close(this.tabId);
+      }
       this.tabId = '';
     }
     router.back();
@@ -800,12 +981,21 @@ struct TerminalPage {
           })
 
         Scroll(this.terminalScroller) {
-          this.terminalOutput()
+          Column() {
+            // This spacer belongs to the scroll content instead of the Scroll
+            // viewport: the resting/top boundary stays below the logo header,
+            // while long terminal output can still move underneath its
+            // translucent gradient when the user scrolls.
+            Blank()
+              .height(this.avoidStatusBarHeight + 54)
+            this.terminalOutput()
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
         .height('100%')
-        .padding({ left: 12, right: 12,
-          top: this.manualScrollBrowsing ? this.avoidStatusBarHeight + 72 : 12,
+        .padding({ left: 2, right: 2, top: 0,
           bottom: this.terminalExtraKeysEnabled ? 66 : 12 })
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
@@ -837,7 +1027,7 @@ struct TerminalPage {
 
       Column()
         .width('100%')
-        .height(this.avoidStatusBarHeight + 82)
+        .height(this.avoidStatusBarHeight + 50)
         .linearGradient({
           angle: 180,
           colors: AppTheme.isDark(this.themeMode)
@@ -867,10 +1057,12 @@ struct TerminalPage {
           .alignItems(HorizontalAlign.Start)
           .margin({ left: 12 })
           .layoutWeight(1)
-          Button(this.t('terminal.sftp'))
-            .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
-            .enabled(this.tabId.length > 0)
-            .onClick(() => this.openSftp())
+          if (!this.localMode) {
+            Button(this.t('terminal.sftp'))
+              .fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode))
+              .enabled(this.tabId.length > 0)
+              .onClick(() => this.openSftp())
+          }
           if (this.canReconnectNow()) {
             Button(this.t('terminal.reconnectNow')).fontColor(AppTheme.controlText(this.themeMode))
               .backgroundColor(AppTheme.controlBg(this.themeMode)).margin({ left: 6 }).onClick(() => this.reconnectNow())

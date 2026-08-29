@@ -5,10 +5,13 @@
       {
         "name": "default",
         "compileSdkVersion": "6.1.1(24)",
-        "compatibleSdkVersion": "6.1.0(23)",
+        "compatibleSdkVersion": "6.1.1(24)",
         "runtimeOS": "HarmonyOS",
-        "targetSdkVersion": "6.1.0(23)",
-        "bundleName": "com.open.tabssh"
+        "targetSdkVersion": "6.1.1(24)",
+        "bundleName": "com.open.tabssh",
+        "buildOption": {
+          "nativeCompiler": "BiSheng"
+        }
       },
       {
         "name": "openharmony_verify",

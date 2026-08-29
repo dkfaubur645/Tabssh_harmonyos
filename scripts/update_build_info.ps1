@@ -11,6 +11,7 @@ if ([string]::IsNullOrWhiteSpace($ProjectRoot)) {
 }
 $ProjectRoot = [IO.Path]::GetFullPath($ProjectRoot)
 $appPath = Join-Path $ProjectRoot "AppScope\app.json5"
+$modulePath = Join-Path $ProjectRoot "entry\src\main\module.json5"
 $buildInfoPath = Join-Path $ProjectRoot "entry\src\main\ets\common\BuildInfo.ets"
 if (-not (Test-Path -LiteralPath $appPath)) {
   throw "AppScope app.json5 was not found: $appPath"
@@ -20,6 +21,7 @@ if (-not (Test-Path -LiteralPath (Split-Path -Parent $buildInfoPath))) {
 }
 
 $appJson = Get-Content -LiteralPath $appPath -Raw
+$moduleJson = Get-Content -LiteralPath $modulePath -Raw
 $versionNameMatch = [regex]::Match($appJson, '"versionName"\s*:\s*"([^"]+)"')
 $versionCodeMatch = [regex]::Match($appJson, '"versionCode"\s*:\s*(\d+)')
 if (-not $versionNameMatch.Success) {
@@ -32,6 +34,13 @@ if (-not $versionCodeMatch.Success) {
 $localNow = if ([string]::IsNullOrWhiteSpace($BuildTime)) { Get-Date } else { [DateTime]::Parse($BuildTime) }
 $displayTime = $localNow.ToString("yyyy-MM-dd HH:mm:ss")
 $timestamp = $localNow.ToString("yyyy-MM-ddTHH:mm:ss.fff")
+$dailyIconNames = @("blue", "cyan", "purple", "green", "orange", "rose", "gray")
+$dayNumber = [int][Math]::Floor(($localNow.Date.Ticks - 621355968000000000) / 864000000000)
+$dailyIcon = "app_icon_dynamic_" + $dailyIconNames[[Math]::Abs($dayNumber) % $dailyIconNames.Count]
+$appJson = [regex]::Replace($appJson, '("icon"\s*:\s*"\$media:)[^"]+("\s*)', "`${1}$dailyIcon`${2}", 1)
+$moduleJson = [regex]::Replace($moduleJson, '("icon"\s*:\s*"\$media:)[^"]+("\s*)', "`${1}$dailyIcon`${2}")
+$moduleJson = [regex]::Replace($moduleJson, '("startWindowIcon"\s*:\s*"\$media:)[^"]+("\s*)', "`${1}$dailyIcon`${2}")
+Set-Content -LiteralPath $modulePath -Value $moduleJson -Encoding UTF8 -NoNewline
 $versionName = $versionNameMatch.Groups[1].Value
 $versionCode = [int]$versionCodeMatch.Groups[1].Value
 

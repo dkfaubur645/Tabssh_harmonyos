@@ -43,6 +43,26 @@ export class NativeSshCore {
     return await nativeSsh.openShell(sessionId);
   }
 
+  static async openLocalShell(workingDirectory: string, cols: number, rows: number): Promise<string> {
+    return await nativeSsh.openLocalShell(workingDirectory, cols, rows);
+  }
+
+  static async writeLocalShell(channelId: string, text: string): Promise<NativeJsonResult> {
+    return parseResult(await nativeSsh.writeLocalShell(channelId, text));
+  }
+
+  static async readLocalShell(channelId: string): Promise<NativeJsonResult> {
+    return parseResult(await nativeSsh.readLocalShell(channelId));
+  }
+
+  static async resizeLocalShell(channelId: string, cols: number, rows: number): Promise<NativeJsonResult> {
+    return parseResult(await nativeSsh.resizeLocalShell(channelId, cols, rows));
+  }
+
+  static async closeLocalShell(channelId: string): Promise<NativeJsonResult> {
+    return parseResult(await nativeSsh.closeLocalShell(channelId));
+  }
+
   static async execCommand(sessionId: string, command: string): Promise<NativeJsonResult> {
     return parseResult(await nativeSsh.execCommand(sessionId, command));
   }

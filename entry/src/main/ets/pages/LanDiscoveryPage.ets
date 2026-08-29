@@ -70,7 +70,8 @@ struct LanDiscoveryPage {
   build() {
     Column() {
       Row() { Button(this.t('common.back')).fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => router.back()); Text(this.t('lanDiscovery.title')).fontSize(22).fontWeight(FontWeight.Bold).margin({ left: 12 }) }
-        .width('100%').height(58).padding({ left: 14, right: 14 })
+        .width('100%').height(50).padding({ left: 14, right: 14 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
       Column({ space: 10 }) {
         Text(this.subnet.length > 0 ? this.subnet : this.t('lanDiscovery.currentNetwork')).fontSize(14).width('100%')
         Button(this.scanning ? this.t('lanDiscovery.scanning') : this.t('lanDiscovery.rescan')).enabled(!this.scanning).width('100%').fontColor(AppTheme.controlText(this.themeMode)).backgroundColor(AppTheme.controlBg(this.themeMode)).onClick(() => this.scan())
@@ -82,6 +83,7 @@ struct LanDiscoveryPage {
             .alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor(AppTheme.cardBg(this.themeMode)).borderRadius(14)
         }, (item: FoundLanDevice) => item.address)
       }.width('100%').padding({ left: 12, right: 12, bottom: 20 }) }.layoutWeight(1).width('100%')
-    }.width('100%').height('100%').padding({ top: this.topInset, bottom: this.bottomInset }).backgroundColor(AppTheme.pageBg(this.themeMode))
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+    }.width('100%').height('100%').justifyContent(FlexAlign.Start).padding({ top: this.topInset, bottom: this.bottomInset }).backgroundColor(AppTheme.pageBg(this.themeMode))
   }
 }

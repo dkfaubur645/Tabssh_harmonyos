@@ -2,9 +2,9 @@
   "app": {
     "bundleName": "com.open.tabssh",
     "vendor": "OpenTabSsh",
-    "versionCode": 72,
-    "versionName": "0.2.1",
-    "icon": "$media:app_icon_iconoir",
+    "versionCode": 151,
+    "versionName": "0.3.68",
+    "icon": "$media:app_icon_dynamic_purple",
     "label": "$string:app_name"
   }
 }

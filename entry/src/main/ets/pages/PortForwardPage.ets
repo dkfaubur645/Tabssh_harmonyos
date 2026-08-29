@@ -212,7 +212,7 @@ struct PortForwardPage {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Top }) {
       Row() {
         Image($rawfile('ft_back.svg')).width(24).height(24).margin({ left: 10, right: 10 })
           .colorFilter(createIconColorFilter(this.textPrimary())).onClick(() => router.back())
@@ -220,10 +220,12 @@ struct PortForwardPage {
           .layoutWeight(1).textAlign(TextAlign.Center)
         Blank().width(44)
       }
-      .width('100%').height(64).padding({ left: 14, right: 14, top: 8 })
+      .width('100%').height(50).padding({ left: 14, right: 14, top: 2 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) }).zIndex(2)
 
       Scroll() {
         Column() {
+          Blank().height(50)
           Column({ space: 10 }) {
             this.SessionSelector()
             this.TypeSelector()
@@ -291,11 +293,14 @@ struct PortForwardPage {
           Text(this.t('forward.security'))
             .fontSize(11).fontColor(this.textSecond()).width('88%').margin({ top: 12, bottom: 24 })
         }
-        .width('100%').alignItems(HorizontalAlign.Center)
+        .width('100%').alignItems(HorizontalAlign.Center).justifyContent(FlexAlign.Start)
+        .constraintSize({ minHeight: '100%' })
       }
-      .layoutWeight(1).width('100%')
+      .height('100%').width('100%')
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      .zIndex(1)
     }
-    .width('100%').height('100%').backgroundColor(this.pageBg())
+    .width('100%').height('100%').alignContent(Alignment.Top).backgroundColor(this.pageBg())
     .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
   }
 }

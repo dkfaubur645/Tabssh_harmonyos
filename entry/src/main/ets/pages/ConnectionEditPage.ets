@@ -163,7 +163,9 @@ struct ConnectionEditPage {
           .margin({ left: 12 })
       }
       .width('100%')
-      .padding(16)
+      .height(50)
+      .padding({ left: 16, right: 16, top: 4 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
 
       Scroll() {
         Column() {
@@ -320,9 +322,11 @@ struct ConnectionEditPage {
         .padding(16)
       }
       .layoutWeight(1)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     }
     .width('100%')
     .height('100%')
+    .justifyContent(FlexAlign.Start)
     .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
     .backgroundColor(this.pageBg())
   }

@@ -7,8 +7,13 @@ import { AppSettingsRepository, THEME_DARK } from '../common/AppSettings';
 import { DynamicAppIconManager } from '../common/DynamicAppIconManager';
 
 export default class EntryAbility extends UIAbility {
+  onForeground(): void {
+    DynamicAppIconManager.apply(AppSettingsRepository.currentIconColorMode());
+  }
+
   onWindowStageCreate(windowStage: window.WindowStage): void {
     AppSettingsRepository.initialize(this.context);
+    this.refreshSystemTheme();
     DynamicAppIconManager.apply(AppSettingsRepository.currentIconColorMode());
     AppStorage.setOrCreate<number>('profileRefreshToken', new Date().getTime());
     AppStorage.setOrCreate<number>('avoidKeyboardHeight', 0);
@@ -20,13 +25,17 @@ export default class EntryAbility extends UIAbility {
       .catch(() => windowStage.loadContent('pages/Index'));
   }
 
+  onConfigurationUpdate(): void {
+    this.refreshSystemTheme();
+  }
+
   onBackground(): void {
     TerminalSessionManager.closeAll();
     ProfileRepository.clearSensitiveFields();
   }
 
   private configureMainWindow(mainWindow: window.Window): void {
-    const isDark: boolean = AppSettingsRepository.currentThemeMode() === THEME_DARK;
+    const isDark: boolean = AppSettingsRepository.effectiveThemeMode() === THEME_DARK;
     const barContentColor: string = isDark ? '#F8FAFC' : '#111827';
     mainWindow.setWindowPrivacyMode(true).catch(() => {});
     mainWindow.setWindowKeepScreenOn(AppSettingsRepository.isDebugKeepScreenOn()).catch(() => {});
@@ -73,5 +82,14 @@ export default class EntryAbility extends UIAbility {
     } catch (error) {
     }
     return 1;
+  }
+
+  private refreshSystemTheme(): void {
+    try {
+      const colorMode: number = this.context.resourceManager.getConfigurationSync().colorMode;
+      if (colorMode === 0) AppSettingsRepository.updateSystemTheme(true);
+      else if (colorMode === 1) AppSettingsRepository.updateSystemTheme(false);
+    } catch (error) {
+    }
   }
 }

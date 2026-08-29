@@ -1,8 +1,10 @@
 # 当前构建测试就绪说明
 
-> 更新时间：2026-07-01。本文记录当前 `main` 是否已经可以进入本地/线上构建测试，以及构建后应该优先验证什么。
+> 更新时间：2026-08-29。本文记录当前 `main` 是否已经可以进入本地/线上构建测试，以及构建后应该优先验证什么。
 
 ## 当前判断
+
+当前源码已通过 161/161 全局审计、16/16 连接分组专项审计、终端解析器回归、真实 Core 构建与双 ABI 验包，可以推送 `main`。本地签名产物为 `0.3.68 (151)`，SHA256 `8D61CAD7BC889C350D5BA98D3BBC693ACA9EFE20F508700D8EE96C1345B63E19`；这不等同于商店签名或线上 workflow 已成功发布。
 
 当前线上构建已经改为纯 GitHub 托管 Linux runner 的手动构建链路，并已对齐 `rustdesk_harmonyos` 的 Linux 构建结构。当前保留的主要入口是 `build-harmonyos.yml`：做 HAP 构建、BuildInfo 刷新、产物上传和可选 Release 发布；SDK Token 预检与线上清理由独立手动 workflow 承担。旧 `online-build.yml` 4-package 格式验证入口已由远端提交移除。
 

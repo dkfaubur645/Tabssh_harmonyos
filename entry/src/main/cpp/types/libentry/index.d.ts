@@ -21,6 +21,11 @@ declare namespace nativeSsh {
   function addRemoteForward(sessionId: string, remotePort: number, localHost: string, localPort: number): Promise<string>;
   function addDynamicForward(sessionId: string, localPort: number): Promise<string>;
   function removeForward(forwardId: string): Promise<string>;
+  function openLocalShell(workingDirectory: string, cols: number, rows: number): Promise<string>;
+  function writeLocalShell(channelId: string, data: string): Promise<string>;
+  function readLocalShell(channelId: string): Promise<string>;
+  function resizeLocalShell(channelId: string, cols: number, rows: number): Promise<string>;
+  function closeLocalShell(channelId: string): Promise<string>;
 }
 
 export default nativeSsh;

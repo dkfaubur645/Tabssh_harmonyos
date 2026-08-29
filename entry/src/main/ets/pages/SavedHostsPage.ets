@@ -337,7 +337,8 @@ struct SavedHostsPage {
         .onClick(() => this.openEditor())
     }
     .width('100%')
-    .height(68)
+    .height(50)
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
     .padding({ left: 20, right: 20, top: 8 })
   }
 
@@ -598,10 +599,10 @@ struct SavedHostsPage {
   }
 
   build() {
-    Column() {
-      this.Header()
+    Stack({ alignContent: Alignment.Top }) {
       Scroll() {
         Column() {
+          Blank().height(50)
           this.FilterCard()
           this.BulkActionBar()
           if (this.profiles.length === 0) {
@@ -640,6 +641,8 @@ struct SavedHostsPage {
       }
       .width('100%')
       .layoutWeight(1)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      this.Header()
     }
     .width('100%')
     .height('100%')

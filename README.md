@@ -1,6 +1,6 @@
 # Tabssh_harmonyos
 
-OpenTabSsh 是面向 HarmonyOS / OpenHarmony 的原生 SSH 客户端工程，使用 ArkTS/ArkUI 与 Native C++ N-API。2026-08-27，版本 `0.2.1` 已完成 Real HAP 构建并在 arm64 USB 真机安装启动；基础 IPv4/IPv6 密码 SSH、PTY 终端、Asset Store 加密凭据、实时监控和明暗主题界面可用。完整 xterm、私钥多服务器验收、转发流量、SFTP 大文件和商店发布仍在后续范围。
+OpenTabSsh 是面向 HarmonyOS / OpenHarmony 的原生 SSH 客户端工程，使用 ArkTS/ArkUI 与 Native C++ N-API。2026-08-29，版本 `0.3.68 (151)` 已完成 Real HAP 构建与双 ABI 验包；基础 IPv4/IPv6 密码 SSH、PTY/沙箱终端、Asset Store 加密凭据、实时监控、工具箱远程沙箱接口和明暗主题界面可用。完整 xterm、私钥多服务器验收、转发流量、SFTP 大文件和商店发布仍在后续范围。
 
 终端主题、字体、键盘避让和滚动复用规范见 [终端视觉与交互配置基线](docs/TERMINAL_UI_BASELINE.md)。
 
@@ -12,6 +12,7 @@ OpenTabSsh 是面向 HarmonyOS / OpenHarmony 的原生 SSH 客户端工程，使
 
 - 已验证：双 ABI Real HAP、arm64 安装启动、IPv4/IPv6 密码 SSH、HostKey、PTY、加密凭据和持续监控基础链路。
 - 已实现待扩大验证：SFTP、三类转发、私钥认证、工具箱网络能力、终端 VT/xterm 子集。
+- 工具箱页面存活期间可开放带临时口令的 `8022/tcp` 局域网沙箱终端；它不是 SSH Server，数据不加密，只用于受信局域网临时诊断。
 - 主题正文使用明暗自适应高对比语义色，图标色不直接作为正文色；页面卡片从 Logo/标题栏下方顶部排列。
 - 凭据由 HarmonyOS Asset Store 加密保存，禁止写入源码、日志、文档、截图、备份说明或提交说明。
 

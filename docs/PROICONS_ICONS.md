@@ -2,9 +2,9 @@
 
 ## 统一规则
 
-- 应用启动图标以及 `entry/src/main/resources/rawfile` 内全部界面 SVG 均来自 [Iconoir](https://iconoir.com/) 官方 `iconoir@7.12.1` 包的 `icons/regular` 目录。
+- 应用启动图标以及全部界面 SVG 来自 [Iconoir](https://iconoir.com/) 官方 `iconoir@7.12.1` 包。
 - Iconoir 使用 MIT License，当前资产统一为 24×24、`stroke-width="1.5"`、`fill="none"` 的线性图标。
-- 禁止自绘、Emoji、Unicode 字符图标以及混入其他图标库。新增图标只能从同版本 Iconoir regular 目录提取，并在本文件登记。
+- 禁止自绘、Emoji 和 Unicode 字符图标。新增图标从同版本 Iconoir regular 目录提取并登记。
 - ArkUI 对 stroke 图标统一使用 `colorFilter(BlendMode.SRC_IN)`；不得用 `fillColor` 重绘，也不得修改原始路径。
 - 默认配色模式根据功能位置稳定分配蓝、青、紫、绿、橙、玫红等颜色。设置为单色后，`IconUtils.resolveIconColor()` 对所有图标统一覆盖。
 - 图标容器保持透明，不给图标单独增加实色方块或圆形填充背景；颜色直接赋给 Iconoir SVG 线条。
@@ -38,7 +38,8 @@
 | `settings_shield.svg` | `shield-check.svg` | 安全 |
 | `settings_terminal.svg` | `terminal.svg` | 终端 |
 | `settings_timer.svg` | `timer.svg` | 时间/历史 |
-| `settings_tune.svg` | `settings.svg` | 设置/工具箱 |
+| `settings_tune.svg` | `settings.svg` | 设置 |
+| `iconoir_toolbox.svg` | `suitcase.svg` | 工具箱 |
 | `settings_update.svg` | `refresh-double.svg` | 同步/导入导出 |
 | `sr_add.svg` | `plus.svg` | 添加监控设备 |
 | `sr_plug.svg` | `ev-plug.svg` | 连接监控 |
@@ -55,4 +56,4 @@
 
 ## 审计
 
-`scripts/audit_project.ps1` 检查 rawfile 中恰好包含 29 个 SVG、每个文件均为 Iconoir 1.5 线宽/currentColor stroke 格式、启动图标映射正确、旧 `mc_*` 资源不存在，以及设置页配色持久化链路完整。
+`scripts/audit_project.ps1` 检查 rawfile 中包含 75 个 Iconoir SVG，均保持 1.5 线宽/currentColor stroke。监控未连接时显示 `link` 并逆时针旋转 45°，连接后显示 `link-slash` 作为断开动作；设备网页入口使用 `open-in-browser`。页面内功能图标优先保持唯一，返回与下拉箭头等通用导航标记除外。

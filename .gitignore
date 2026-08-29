@@ -1,5 +1,6 @@
 # IDE and editor files
 /.appanalyzer/
+/.codegraph/
 /.codeartsdoer/
 /.idea/
 /.vscode/
@@ -86,6 +87,8 @@ Thumbs.db
 *.trace
 *.stacktrace
 *.zip.tmp
+/vm_*.jpeg
+/vm_*.json
 
 # Third-party native staging build outputs
 /entry/src/main/cpp/third_party/**/build/

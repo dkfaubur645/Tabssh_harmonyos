@@ -1,4 +1,5 @@
 #include "native_ssh_core.h"
+#include "local_shell.h"
 #include "napi/native_api.h"
 
 #include <cstdint>
@@ -52,6 +53,7 @@ enum class AsyncOperation {
     ADD_REMOTE_FORWARD,
     ADD_DYNAMIC_FORWARD,
     REMOVE_FORWARD
+    ,OPEN_LOCAL_SHELL, WRITE_LOCAL_SHELL, READ_LOCAL_SHELL, RESIZE_LOCAL_SHELL, CLOSE_LOCAL_SHELL
 };
 
 struct AsyncContext {
@@ -137,6 +139,23 @@ void ExecuteAsync(napi_env, void* rawContext)
                 break;
             case AsyncOperation::REMOVE_FORWARD:
                 context->result = opentabssh::ToJson(opentabssh::RemoveForward(context->first));
+                break;
+            case AsyncOperation::OPEN_LOCAL_SHELL:
+                context->result = opentabssh::OpenLocalShell(
+                    context->first, context->firstNumber, context->secondNumber);
+                break;
+            case AsyncOperation::WRITE_LOCAL_SHELL:
+                context->result = opentabssh::ToJson(opentabssh::WriteLocalShell(context->first, context->second));
+                break;
+            case AsyncOperation::READ_LOCAL_SHELL:
+                context->result = opentabssh::ToJson(opentabssh::ReadLocalShell(context->first));
+                break;
+            case AsyncOperation::RESIZE_LOCAL_SHELL:
+                context->result = opentabssh::ToJson(opentabssh::ResizeLocalShell(
+                    context->first, context->firstNumber, context->secondNumber));
+                break;
+            case AsyncOperation::CLOSE_LOCAL_SHELL:
+                context->result = opentabssh::ToJson(opentabssh::CloseLocalShell(context->first));
                 break;
         }
     } catch (const std::exception&) {
@@ -234,6 +253,45 @@ napi_value ConfirmHostKey(napi_env env, napi_callback_info info)
     std::string sessionId = argc > 0 ? GetStringArg(env, args[0]) : "";
     std::string fingerprint = argc > 1 ? GetStringArg(env, args[1]) : "";
     return MakeString(env, opentabssh::ToJson(opentabssh::ConfirmHostKey(sessionId, fingerprint)));
+}
+
+napi_value OpenLocalShell(napi_env env, napi_callback_info info)
+{
+    size_t argc = 3; napi_value args[3] = {nullptr, nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    return QueueAsync(env, AsyncOperation::OPEN_LOCAL_SHELL,
+        argc > 0 ? GetStringArg(env, args[0]) : "", "", "",
+        argc > 1 ? GetIntArg(env, args[1]) : 80, argc > 2 ? GetIntArg(env, args[2]) : 24);
+}
+
+napi_value WriteLocalShell(napi_env env, napi_callback_info info)
+{
+    size_t argc = 2; napi_value args[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    return QueueAsync(env, AsyncOperation::WRITE_LOCAL_SHELL,
+        argc > 0 ? GetStringArg(env, args[0]) : "", argc > 1 ? GetStringArg(env, args[1]) : "");
+}
+
+napi_value ReadLocalShell(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1; napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    return QueueAsync(env, AsyncOperation::READ_LOCAL_SHELL, argc > 0 ? GetStringArg(env, args[0]) : "");
+}
+
+napi_value ResizeLocalShell(napi_env env, napi_callback_info info)
+{
+    size_t argc = 3; napi_value args[3] = {nullptr, nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    return QueueAsync(env, AsyncOperation::RESIZE_LOCAL_SHELL, argc > 0 ? GetStringArg(env, args[0]) : "",
+        "", "", argc > 1 ? GetIntArg(env, args[1]) : 80, argc > 2 ? GetIntArg(env, args[2]) : 24);
+}
+
+napi_value CloseLocalShell(napi_env env, napi_callback_info info)
+{
+    size_t argc = 1; napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    return QueueAsync(env, AsyncOperation::CLOSE_LOCAL_SHELL, argc > 0 ? GetStringArg(env, args[0]) : "");
 }
 
 napi_value ExecCommand(napi_env env, napi_callback_info info)
@@ -442,6 +500,11 @@ napi_value Init(napi_env env, napi_value exports)
         {"addRemoteForward", nullptr, AddRemoteForward, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"addDynamicForward", nullptr, AddDynamicForward, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"removeForward", nullptr, RemoveForward, nullptr, nullptr, nullptr, napi_default, nullptr}
+        ,{"openLocalShell", nullptr, OpenLocalShell, nullptr, nullptr, nullptr, napi_default, nullptr}
+        ,{"writeLocalShell", nullptr, WriteLocalShell, nullptr, nullptr, nullptr, napi_default, nullptr}
+        ,{"readLocalShell", nullptr, ReadLocalShell, nullptr, nullptr, nullptr, napi_default, nullptr}
+        ,{"resizeLocalShell", nullptr, ResizeLocalShell, nullptr, nullptr, nullptr, napi_default, nullptr}
+        ,{"closeLocalShell", nullptr, CloseLocalShell, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
     return exports;

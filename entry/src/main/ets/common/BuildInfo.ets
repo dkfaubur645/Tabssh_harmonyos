@@ -1,4 +1,4 @@
-﻿export const APP_VERSION_NAME: string = '0.2.1';
-export const APP_VERSION_CODE: number = 72;
-export const BUILD_TIME: string = '2026-08-27 10:20:02';
-export const BUILD_TIMESTAMP: string = '2026-08-27T10:20:02.870';
+﻿export const APP_VERSION_NAME: string = '0.3.68';
+export const APP_VERSION_CODE: number = 151;
+export const BUILD_TIME: string = '2026-08-29 13:17:54';
+export const BUILD_TIMESTAMP: string = '2026-08-29T13:17:54.387';

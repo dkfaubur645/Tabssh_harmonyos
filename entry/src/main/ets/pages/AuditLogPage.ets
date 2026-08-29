@@ -300,7 +300,8 @@ struct AuditLogPage {
         .onClick(() => this.clearLogs())
     }
     .width('100%')
-    .height(68)
+    .height(50)
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
     .padding({ left: 20, right: 20, top: 8 })
   }
 
@@ -374,10 +375,10 @@ struct AuditLogPage {
   }
 
   build() {
-    Column() {
-      this.Header()
+    Stack({ alignContent: Alignment.Top }) {
       Scroll() {
         Column() {
+          Blank().height(50)
           Column({ space: 5 }) {
             Text(this.t('audit.scopeTitle'))
               .fontSize(18)
@@ -433,6 +434,8 @@ struct AuditLogPage {
       }
       .width('100%')
       .layoutWeight(1)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      this.Header()
     }
     .width('100%')
     .height('100%')

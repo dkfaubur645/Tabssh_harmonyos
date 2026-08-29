@@ -76,8 +76,11 @@ struct AboutPage {
           .layoutWeight(1).textAlign(TextAlign.Center)
         Blank().width(44)
       }
-      .width('100%').height(64).padding({ left: 14, right: 14, top: 8 })
+      .width('100%').height(50).padding({ left: 14, right: 14, top: 2 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
 
+      Scroll() {
+        Column() {
       Column({ space: 8 }) {
         Text('OpenTabSsh').fontSize(28).fontWeight(FontWeight.Bold).fontColor(this.textPrimary())
         Text(this.t('about.subtitle')).fontSize(15).fontColor(this.textSecond())
@@ -106,9 +109,14 @@ struct AboutPage {
           .fontSize(13).fontColor(this.textSecond()).width('100%')
       }
       .width('92%').padding(18).backgroundColor(this.cardBg()).borderRadius(18).margin({ top: 12 })
-      Blank()
+      Blank().height(20)
+        }
+        .width('100%').alignItems(HorizontalAlign.Center)
+      }
+      .width('100%').layoutWeight(1)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     }
-    .width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.pageBg())
+    .width('100%').height('100%').justifyContent(FlexAlign.Start).alignItems(HorizontalAlign.Center).backgroundColor(this.pageBg())
     .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
   }
 }

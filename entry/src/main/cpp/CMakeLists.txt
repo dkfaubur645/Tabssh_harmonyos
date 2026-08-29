@@ -30,6 +30,7 @@ endif()
 
 add_library(entry SHARED
     napi_init.cpp
+    local_shell.cpp
     ${TABSSH_CORE_SOURCE}
 )
 

@@ -12,6 +12,8 @@ import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { I18n } from '../common/I18n';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { ConnectionProfile } from '../common/models/ConnectionProfile';
+import { NativeJsonResult, NativeSshCore } from '../common/native/NativeSshCore';
+import util from '@ohos.util';
 
 interface ToolboxItem {
   titleKey: string;
@@ -97,6 +99,9 @@ struct ToolboxPage {
   @State speedElapsedMs: number = 0;
   @State speedBytes: number = 0;
   @State showToolDetails: boolean = false;
+  @State debugAddress: string = '';
+  @State debugRunning: boolean = false;
+  @State debugClientCount: number = 0;
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
@@ -105,25 +110,30 @@ struct ToolboxPage {
   private readonly accentColor: string = '#0A84FF';
   private readonly base64Chars: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   private readonly categories: string[] = ['all', 'network', 'system', 'develop'];
+  private readonly debugPort: number = 8022;
+  private readonly debugToken: string = (100000 + Math.floor(Math.random() * 900000)).toString();
+  private readonly decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+  private debugServer: socket.TCPSocketServer | undefined = undefined;
   private readonly tools: ToolboxItem[] = [
     { titleKey: 'toolbox.topology', subtitleKey: 'toolbox.topologySub', category: 'network', icon: $rawfile('settings_network.svg'), color: '#8B5CF6', bgColor: '#F3E8FF' },
-    { titleKey: 'toolbox.speed', subtitleKey: 'toolbox.speedSub', category: 'network', icon: $rawfile('settings_timer.svg'), color: '#EF4444', bgColor: '#FFE4E6' },
-    { titleKey: 'toolbox.nginx', subtitleKey: 'toolbox.nginxSub', category: 'network', icon: $rawfile('settings_server.svg'), color: '#F97316', bgColor: '#FFEDD5' },
-    { titleKey: 'toolbox.ipInfo', subtitleKey: 'toolbox.ipInfoSub', category: 'network', icon: $rawfile('settings_router.svg'), color: '#0EA5E9', bgColor: '#E0F2FE' },
-    { titleKey: 'toolbox.ping', subtitleKey: 'toolbox.pingSub', category: 'network', icon: $rawfile('settings_update.svg'), color: '#10B981', bgColor: '#D1FAE5' },
-    { titleKey: 'toolbox.portScan', subtitleKey: 'toolbox.portScanSub', category: 'network', icon: $rawfile('settings_cpu.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
+    { titleKey: 'toolbox.speed', subtitleKey: 'toolbox.speedSub', category: 'network', icon: $rawfile('iconoir_dashboard_speed.svg'), color: '#EF4444', bgColor: '#FFE4E6' },
+    { titleKey: 'toolbox.nginx', subtitleKey: 'toolbox.nginxSub', category: 'network', icon: $rawfile('iconoir_server_connection.svg'), color: '#F97316', bgColor: '#FFEDD5' },
+    { titleKey: 'toolbox.ipInfo', subtitleKey: 'toolbox.ipInfoSub', category: 'network', icon: $rawfile('iconoir_ip_address_tag.svg'), color: '#0EA5E9', bgColor: '#E0F2FE' },
+    { titleKey: 'toolbox.ping', subtitleKey: 'toolbox.pingSub', category: 'network', icon: $rawfile('iconoir_network_reverse.svg'), color: '#10B981', bgColor: '#D1FAE5' },
+    { titleKey: 'toolbox.portScan', subtitleKey: 'toolbox.portScanSub', category: 'network', icon: $rawfile('iconoir_antenna.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
     { titleKey: 'toolbox.systemInfo', subtitleKey: 'toolbox.systemInfoSub', category: 'system', icon: $rawfile('settings_info.svg'), color: '#0A84FF', bgColor: '#DBEAFE' },
-    { titleKey: 'toolbox.storage', subtitleKey: 'toolbox.storageSub', category: 'system', icon: $rawfile('settings_folder.svg'), color: '#22C55E', bgColor: '#DCFCE7' },
-    { titleKey: 'toolbox.audit', subtitleKey: 'toolbox.auditSub', category: 'system', icon: $rawfile('settings_shield.svg'), color: '#F59E0B', bgColor: '#FEF3C7' },
-    { titleKey: 'toolbox.json', subtitleKey: 'toolbox.jsonSub', category: 'develop', icon: $rawfile('settings_tune.svg'), color: '#4661E6', bgColor: '#E0E7FF' },
-    { titleKey: 'toolbox.encode', subtitleKey: 'toolbox.encodeSub', category: 'develop', icon: $rawfile('settings_terminal.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
-    { titleKey: 'toolbox.qr', subtitleKey: 'toolbox.qrSub', category: 'develop', icon: $rawfile('settings_display.svg'), color: '#10B981', bgColor: '#D1FAE5' },
-    { titleKey: 'toolbox.color', subtitleKey: 'toolbox.colorSub', category: 'develop', icon: $rawfile('settings_palette.svg'), color: '#E11D48', bgColor: '#FCE7F3' },
-    { titleKey: 'toolbox.text', subtitleKey: 'toolbox.textSub', category: 'develop', icon: $rawfile('settings_language.svg'), color: '#3347A8', bgColor: '#E0E7FF' },
-    { titleKey: 'toolbox.unit', subtitleKey: 'toolbox.unitSub', category: 'develop', icon: $rawfile('settings_remark.svg'), color: '#EA580C', bgColor: '#FFEDD5' }
+    { titleKey: 'toolbox.storage', subtitleKey: 'toolbox.storageSub', category: 'system', icon: $rawfile('iconoir_hard_drive.svg'), color: '#22C55E', bgColor: '#DCFCE7' },
+    { titleKey: 'toolbox.audit', subtitleKey: 'toolbox.auditSub', category: 'system', icon: $rawfile('iconoir_clipboard_check.svg'), color: '#F59E0B', bgColor: '#FEF3C7' },
+    { titleKey: 'toolbox.json', subtitleKey: 'toolbox.jsonSub', category: 'develop', icon: $rawfile('iconoir_code_brackets.svg'), color: '#4661E6', bgColor: '#E0E7FF' },
+    { titleKey: 'toolbox.encode', subtitleKey: 'toolbox.encodeSub', category: 'develop', icon: $rawfile('iconoir_data_transfer_both.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
+    { titleKey: 'toolbox.qr', subtitleKey: 'toolbox.qrSub', category: 'develop', icon: $rawfile('iconoir_qr_code.svg'), color: '#10B981', bgColor: '#D1FAE5' },
+    { titleKey: 'toolbox.color', subtitleKey: 'toolbox.colorSub', category: 'develop', icon: $rawfile('iconoir_color_filter.svg'), color: '#E11D48', bgColor: '#FCE7F3' },
+    { titleKey: 'toolbox.text', subtitleKey: 'toolbox.textSub', category: 'develop', icon: $rawfile('iconoir_page_edit.svg'), color: '#3347A8', bgColor: '#E0E7FF' },
+    { titleKey: 'toolbox.unit', subtitleKey: 'toolbox.unitSub', category: 'develop', icon: $rawfile('iconoir_ruler.svg'), color: '#EA580C', bgColor: '#FFEDD5' }
   ];
 
   aboutToAppear(): void {
+    this.startDebugServer();
     const rawParams: Object = router.getParams();
     if (rawParams === undefined || rawParams === null) return;
     const params = rawParams as Record<string, string>;
@@ -137,6 +147,97 @@ struct ToolboxPage {
       setTimeout((): void => {
         this.discoverSubnet();
       }, 120);
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopDebugServer();
+  }
+
+  private async attachDebugClient(client: socket.TCPSocketConnection): Promise<void> {
+    let authenticated: boolean = false;
+    let channelId: string = '';
+    let pending: string = '';
+    let closed: boolean = false;
+    let polling: boolean = false;
+    this.debugClientCount++;
+    const pollTimer: number = setInterval(async (): Promise<void> => {
+      if (closed || channelId.length === 0 || polling) return;
+      polling = true;
+      try {
+        const result: NativeJsonResult = await NativeSshCore.readLocalShell(channelId);
+        if (result.data.length > 0) await client.send({ data: result.data });
+      } catch (error) {
+      } finally {
+        polling = false;
+      }
+    }, 120);
+    const closeClient = (): void => {
+      if (closed) return;
+      closed = true;
+      clearInterval(pollTimer);
+      this.debugClientCount = Math.max(0, this.debugClientCount - 1);
+      if (channelId.length > 0) NativeSshCore.closeLocalShell(channelId);
+    };
+    client.on('close', closeClient);
+    client.on('error', closeClient);
+    client.on('message', async (info: socket.SocketMessageInfo): Promise<void> => {
+      pending += this.decoder.decode(new Uint8Array(info.message), { stream: false });
+      if (!authenticated) {
+        const newline: number = pending.search(/[\r\n]/);
+        if (newline < 0) return;
+        const supplied: string = pending.substring(0, newline).trim();
+        pending = pending.substring(newline + 1).replace(/^\n/, '');
+        if (supplied !== this.debugToken) {
+          await client.send({ data: '\r\nAccess denied.\r\n' });
+          try { await client.close(); } catch (error) {}
+          return;
+        }
+        authenticated = true;
+        const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+        channelId = await NativeSshCore.openLocalShell(context.filesDir, 100, 32);
+        await client.send({ data: '\r\nAuthenticated. Type appinfo or help.\r\n' });
+        const initial: NativeJsonResult = await NativeSshCore.readLocalShell(channelId);
+        if (initial.data.length > 0) await client.send({ data: initial.data });
+      }
+      if (authenticated && pending.length > 0 && channelId.length > 0) {
+        const input: string = pending;
+        pending = '';
+        await NativeSshCore.writeLocalShell(channelId, input);
+      }
+    });
+    await client.send({ data: 'OpenTabSSH remote sandbox console\r\nAccess token: ' });
+  }
+
+  private async startDebugServer(): Promise<void> {
+    if (this.debugServer !== undefined) return;
+    try {
+      const server: socket.TCPSocketServer = socket.constructTCPSocketServerInstance();
+      server.on('connect', (client: socket.TCPSocketConnection) => this.attachDebugClient(client));
+      await server.listen({ address: '0.0.0.0', port: this.debugPort, family: 1 });
+      this.debugServer = server;
+      this.debugRunning = true;
+      const net: connection.NetHandle = await connection.getDefaultNet();
+      const props = await connection.getConnectionProperties(net);
+      for (let index: number = 0; index < props.linkAddresses.length; index++) {
+        const address: string = props.linkAddresses[index].address.address;
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(address) && address !== '127.0.0.1') {
+          this.debugAddress = address + ':' + this.debugPort.toString();
+          break;
+        }
+      }
+    } catch (error) {
+      this.debugRunning = false;
+      this.debugAddress = '';
+    }
+  }
+
+  private async stopDebugServer(): Promise<void> {
+    const server: socket.TCPSocketServer | undefined = this.debugServer;
+    this.debugServer = undefined;
+    this.debugRunning = false;
+    if (server !== undefined) {
+      try { await server.close(); } catch (error) {}
     }
   }
 
@@ -187,6 +288,24 @@ struct ToolboxPage {
       return this.t('toolbox.develop');
     }
     return this.t('common.all');
+  }
+
+  private categoryMenu(): MenuElement[] {
+    return this.categories.map((category: string): MenuElement => {
+      return {
+        value: this.categoryTitle(category),
+        action: (): void => {
+          this.selectedCategory = category;
+        }
+      };
+    });
+  }
+
+  private toolShortTitle(item: ToolboxItem): string {
+    if (item.titleKey === 'toolbox.nginx') return this.language === LANG_ZH ? '配置分析' : 'Nginx';
+    if (item.titleKey === 'toolbox.qr') return this.language === LANG_ZH ? '二维码' : 'QR';
+    const title: string = this.t(item.titleKey).replace(/\s+/g, '');
+    return title.length > 4 ? title.substring(0, 4) : title;
   }
 
   private filteredTools(category: string): ToolboxItem[] {
@@ -1956,22 +2075,28 @@ struct ToolboxPage {
       Blank().width(44)
     }
     .width('100%')
-    .height(64)
+    .height(50)
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
     .padding({ left: 18, right: 18, top: 8 })
   }
 
   @Builder
   LocalInfoCard() {
     Row({ space: 10 }) {
-      Image($rawfile('settings_display.svg')).width(21).height(21)
+        Image($rawfile('iconoir_dashboard_dots.svg')).width(21).height(21)
         .colorFilter(createIconColorFilter(this.accentColor))
       Column({ space: 2 }) {
-        Text(this.t('toolbox.localhost')).fontSize(16).fontWeight(FontWeight.Medium)
+        Text(this.t('toolbox.remoteConsole')).fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor(this.textPrimary())
-        Text('127.0.0.1 · ohos').fontSize(11).fontColor(this.textSecond())
+        Text(this.debugRunning && this.debugAddress.length > 0 ?
+          this.debugAddress + ' · ' + this.t('toolbox.accessToken') + this.debugToken :
+          this.t('toolbox.remoteConsoleStarting')).fontSize(11).fontColor(this.textSecond())
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Circle().width(8).height(8).fill('#22C55E')
-      Text(this.t('toolbox.online')).fontSize(12).fontColor(AppTheme.successText(this.themeMode))
+      Circle().width(8).height(8).fill(this.debugRunning ? '#22C55E' : '#EF4444')
+      Text(this.debugClientCount > 0 ? this.debugClientCount.toString() :
+        (this.debugRunning ? this.t('toolbox.listening') : this.t('toolbox.offline')))
+        .fontSize(12).fontColor(this.debugRunning ? AppTheme.successText(this.themeMode) :
+          AppTheme.dangerText(this.themeMode))
     }
     .width('92%')
     .height(58)
@@ -1993,7 +2118,7 @@ struct ToolboxPage {
 
   private activeToolIcon(): Resource {
     const item: ToolboxItem | undefined = this.activeTool();
-    return item === undefined ? $rawfile('settings_tune.svg') : item.icon;
+    return item === undefined ? $rawfile('iconoir_toolbox.svg') : item.icon;
   }
 
   private activeToolSubtitle(): string {
@@ -2004,7 +2129,7 @@ struct ToolboxPage {
   @Builder
   SearchBox() {
     Row() {
-      Image($rawfile('settings_tune.svg'))
+        Image($rawfile('iconoir_activity.svg'))
         .width(18)
         .height(18)
         .colorFilter(createIconColorFilter(this.textMuted()))
@@ -2020,45 +2145,56 @@ struct ToolboxPage {
           this.keyword = value;
         })
     }
-    .width('92%')
+    .layoutWeight(1)
     .height(44)
     .padding({ left: 12, right: 12 })
     .backgroundColor(this.elevatedBg())
     .borderRadius(14)
-    .margin({ top: 18 })
+    .margin({ right: 10 })
   }
 
   @Builder
-  CategoryChip(category: string) {
-    Text(this.categoryTitle(category))
+  CategorySelector() {
+    Button(this.categoryTitle(this.selectedCategory))
+      .width(86)
+      .height(44)
       .fontSize(13)
-      .fontWeight(this.selectedCategory === category ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.selectedCategory === category ? AppTheme.controlText(this.themeMode) : this.textSecond())
-      .height(38)
-      .padding({ left: 18, right: 18 })
-      .textAlign(TextAlign.Center)
-      .backgroundColor(this.selectedCategory === category ? this.buttonSoftBg() : this.chipBg())
-      .borderRadius(19)
-      .margin({ right: 10, bottom: 8 })
-      .onClick(() => this.selectedCategory = category)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(AppTheme.controlText(this.themeMode))
+      .backgroundColor(this.buttonSoftBg())
+      .borderRadius(14)
+      .bindMenu(this.categoryMenu(), {
+        placement: Placement.BottomRight,
+        showInSubWindow: false,
+        backgroundColor: this.cardBg()
+      })
   }
 
   @Builder
   ToolCard(item: ToolboxItem) {
-    Row() {
+    Column({ space: 1 }) {
       Row() {
         Image(item.icon)
-          .width(19)
-          .height(19)
+          .width(24)
+          .height(24)
           .colorFilter(createIconColorFilter(item.color))
       }
       .width(38)
-      .height(38)
+      .height(30)
       .justifyContent(FlexAlign.Center)
+
+      Text(this.toolShortTitle(item))
+        .width(38)
+        .fontSize(8)
+        .fontColor(this.textSecond())
+        .textAlign(TextAlign.Center)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('15%')
-    .height(46)
+    .height(48)
     .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
     .backgroundColor(Color.Transparent)
     .border({ width: this.activeToolKey === item.titleKey ? 1 : 0,
       color: this.activeToolKey === item.titleKey ? this.accentColor : Color.Transparent })
@@ -2157,7 +2293,7 @@ struct ToolboxPage {
   TopologyDiagram() {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Image($rawfile('settings_display.svg')).width(22).height(22)
+        Image($rawfile('iconoir_cloud.svg')).width(22).height(22)
           .colorFilter(createIconColorFilter('#1976C9'))
         Column({ space: 1 }) {
           Text(this.t('toolbox.topologyLocal')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
@@ -2167,7 +2303,7 @@ struct ToolboxPage {
       }.width('100%').height(50).padding({ left: 12, right: 12 }).backgroundColor(this.elevatedBg()).borderRadius(12)
       Divider().vertical(true).height(18).color('#7C5CE5').strokeWidth(2)
       Row({ space: 8 }) {
-        Image($rawfile('settings_router.svg')).width(21).height(21)
+        Image($rawfile('iconoir_link.svg')).width(21).height(21)
           .colorFilter(createIconColorFilter('#7C5CE5'))
         Text(this.topologyGateway.length > 0 ? this.topologyGateway : this.t('toolbox.gateway'))
           .fontSize(12).fontColor(this.textPrimary()).maxLines(2)
@@ -2177,7 +2313,7 @@ struct ToolboxPage {
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.topologyNodes, (node: TopologyNode) => {
           Column({ space: 3 }) {
-            Image($rawfile('settings_server.svg')).width(20).height(20)
+        Image($rawfile('settings_server.svg')).width(20).height(20)
               .colorFilter(createIconColorFilter(node.color))
             Text(node.title).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -2412,34 +2548,37 @@ struct ToolboxPage {
   }
 
   build() {
-    Column() {
-      this.Header()
+    Stack({ alignContent: Alignment.Top }) {
       Scroll() {
         Column() {
-          this.LocalInfoCard()
-          this.SearchBox()
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(this.categories, (category: string) => {
-              this.CategoryChip(category)
-            }, (category: string) => category)
-          }
-          .width('92%')
-          .margin({ top: 16 })
-
-          if (this.selectedCategory === 'all') {
-            this.ToolSection('network')
-            this.ToolSection('system')
-            this.ToolSection('develop')
+          Blank().height(50)
+          if (this.activeToolKey.length > 0) {
+            this.ToolRunner()
           } else {
-            this.ToolSection(this.selectedCategory)
+            this.LocalInfoCard()
+            Row() {
+              this.SearchBox()
+              this.CategorySelector()
+            }
+            .width('92%')
+            .margin({ top: 18 })
+
+            if (this.selectedCategory === 'all') {
+              this.ToolSection('network')
+              this.ToolSection('system')
+              this.ToolSection('develop')
+            } else {
+              this.ToolSection(this.selectedCategory)
+            }
           }
-          this.ToolRunner()
         }
         .width('100%')
         .alignItems(HorizontalAlign.Center)
         .padding({ bottom: 18 })
       }
       .layoutWeight(1)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
+      this.Header()
     }
     .width('100%')
     .height('100%')

@@ -7,6 +7,8 @@ import { createIconColorFilter } from '../common/IconUtils';
 import { AppTheme } from '../common/AppTheme';
 import {
   AppSettingsRepository,
+  APP_FONT_SIZE_KEY,
+  EFFECTIVE_THEME_KEY,
   AUTO_COMPRESS_KEY,
   AUTO_SAVE_KEY,
   ICON_COLORFUL,
@@ -17,9 +19,12 @@ import {
   MAX_FILE_SIZE_KEY,
   TERMINAL_FONT_FAMILY_KEY,
   TERMINAL_FONT_SIZE_KEY,
+  TERMINAL_THEME_KEY,
   TERMINAL_EXTRA_KEYS_KEY,
   THEME_DARK,
-  THEME_LIGHT
+  THEME_APP,
+  THEME_LIGHT,
+  THEME_SYSTEM
 } from '../common/AppSettings';
 import { I18n } from '../common/I18n';
 import { OptionLayout } from '../common/OptionLayout';
@@ -29,40 +34,58 @@ import { OptionLayout } from '../common/OptionLayout';
 struct SettingsPage {
   @State storageSummary: string = '';
   @State showIconColorPicker: boolean = false;
+  @State showChoicePicker: boolean = false;
+  @State choicePickerId: string = '';
+  @State choicePickerValue: string = '';
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
+  @StorageLink(EFFECTIVE_THEME_KEY) effectiveThemeMode: string = THEME_LIGHT;
+  @State settingsRevision: number = 0;
   @StorageLink(ICON_COLOR_MODE_KEY) iconColorMode: string = ICON_COLORFUL;
   @StorageLink('appLanguage') language: string = LANG_ZH;
   @StorageLink(AUTO_SAVE_KEY) autoSave: boolean = true;
   @StorageLink(AUTO_COMPRESS_KEY) autoCompress: boolean = false;
   @StorageLink(MAX_FILE_SIZE_KEY) maxFileSizeMb: number = 100;
+  @StorageLink(APP_FONT_SIZE_KEY) appFontSizeMode: string = 'medium';
   @StorageLink(TERMINAL_FONT_SIZE_KEY) terminalFontSizeMode: string = 'medium';
   @StorageLink(TERMINAL_FONT_FAMILY_KEY) terminalFontFamily: string = 'monospace';
+  @StorageLink(TERMINAL_THEME_KEY) terminalThemeMode: string = THEME_APP;
   @StorageLink(TERMINAL_EXTRA_KEYS_KEY) terminalExtraKeysEnabled: boolean = true;
 
   private readonly accentColor: string = '#0A84FF';
   private readonly iconColorOptions: string[] = [ICON_COLORFUL, '#1976C9', '#0F9D8A', '#7C5CE5', '#2E9B58', '#E18428', '#D84E78', '#667085'];
+  private choicePickerItems: MenuElement[] = [];
 
   private t(key: string): string {
     return I18n.t(this.language, key);
+  }
+
+  private refreshSettingsView(): void {
+    setTimeout((): void => { this.settingsRevision = this.settingsRevision + 1; }, 0);
   }
 
   aboutToAppear(): void {
     this.refreshStorageSummary();
   }
 
-  private fontSizeLabel(): string {
-    if (this.terminalFontSizeMode === 'small') return this.t('common.small');
-    if (this.terminalFontSizeMode === 'large') return this.t('common.large');
+  private sizeLabel(mode: string): string {
+    if (mode === 'extraSmall') return this.t('common.extraSmall');
+    if (mode === 'small') return this.t('common.small');
+    if (mode === 'large') return this.t('common.large');
     return this.t('common.medium');
   }
 
-  private cycleFontSize(): void {
-    const next: string = this.terminalFontSizeMode === 'small' ? 'medium' :
-      (this.terminalFontSizeMode === 'medium' ? 'large' : 'small');
-    this.terminalFontSizeMode = next;
-    AppSettingsRepository.setTerminalFontSize(next);
+  private setAppFontSize(mode: string): void {
+    this.appFontSizeMode = mode;
+    AppSettingsRepository.setAppFontSize(mode);
+    this.refreshSettingsView();
+  }
+
+  private setTerminalFontSize(mode: string): void {
+    this.terminalFontSizeMode = mode;
+    AppSettingsRepository.setTerminalFontSize(mode);
+    this.refreshSettingsView();
   }
 
   private cycleFontFamily(): void {
@@ -84,6 +107,77 @@ struct SettingsPage {
     else if (this.maxFileSizeMb === 200) next = 500;
     this.maxFileSizeMb = next;
     AppSettingsRepository.setMaxFileSize(next);
+  }
+
+  private languageMenu(): MenuElement[] {
+    return [
+      { value: this.t('common.system'), action: () => this.setLanguage(LANG_SYSTEM) },
+      { value: this.t('common.chinese'), action: () => this.setLanguage(LANG_ZH) },
+      { value: this.t('common.english'), action: () => this.setLanguage(LANG_EN) }
+    ];
+  }
+
+  private themeMenu(): MenuElement[] {
+    return [
+      { value: this.t('common.system'), action: () => this.setThemeMode(THEME_SYSTEM) },
+      { value: this.t('common.light'), action: () => this.setThemeMode(THEME_LIGHT) },
+      { value: this.t('common.dark'), action: () => this.setThemeMode(THEME_DARK) }
+    ];
+  }
+
+  private terminalThemeMenu(): MenuElement[] {
+    return [
+      { value: this.t('common.followApp'), action: () => this.setTerminalTheme(THEME_APP) },
+      { value: this.t('common.light'), action: () => this.setTerminalTheme(THEME_LIGHT) },
+      { value: this.t('common.dark'), action: () => this.setTerminalTheme(THEME_DARK) }
+    ];
+  }
+
+  private terminalThemeLabel(): string {
+    if (this.terminalThemeMode === THEME_APP) return this.t('common.followApp');
+    return this.terminalThemeMode === THEME_DARK ? this.t('common.dark') : this.t('common.light');
+  }
+
+  private setTerminalTheme(mode: string): void {
+    this.terminalThemeMode = mode;
+    AppSettingsRepository.setTerminalTheme(mode);
+    this.refreshSettingsView();
+  }
+
+  private themeModeLabel(): string {
+    if (this.themeMode === THEME_SYSTEM) return this.t('common.system');
+    return this.themeMode === THEME_DARK ? this.t('common.dark') : this.t('common.light');
+  }
+
+  private sizeMenu(terminal: boolean): MenuElement[] {
+    const items: MenuElement[] = [];
+    const modes: string[] = terminal ? ['extraSmall', 'small', 'medium', 'large'] : ['small', 'medium', 'large'];
+    modes.forEach((mode: string) => {
+      const item: MenuElement = { value: this.sizeLabel(mode), action: () =>
+        terminal ? this.setTerminalFontSize(mode) : this.setAppFontSize(mode) };
+      items.push(item);
+    });
+    return items;
+  }
+
+  private terminalFamilyMenu(): MenuElement[] {
+    const items: MenuElement[] = [];
+    ['monospace', 'sans-serif', 'serif'].forEach((family: string) => {
+      const item: MenuElement = { value: family, action: () => {
+        this.terminalFontFamily = family; AppSettingsRepository.setTerminalFontFamily(family); this.refreshSettingsView(); } };
+      items.push(item);
+    });
+    return items;
+  }
+
+  private maxFileMenu(): MenuElement[] {
+    const items: MenuElement[] = [];
+    [50, 100, 200, 500].forEach((size: number) => {
+      const item: MenuElement = { value: size.toString() + ' MB', action: () => {
+        this.maxFileSizeMb = size; AppSettingsRepository.setMaxFileSize(size); this.refreshSettingsView(); } };
+      items.push(item);
+    });
+    return items;
   }
 
   private directorySize(path: string): number {
@@ -178,6 +272,7 @@ struct SettingsPage {
   private setThemeMode(mode: string): void {
     this.themeMode = mode;
     AppSettingsRepository.setThemeMode(mode);
+    this.refreshSettingsView();
     this.toast(this.t('settings.themeToast'));
   }
 
@@ -196,6 +291,7 @@ struct SettingsPage {
   private setIconColorMode(mode: string): void {
     this.iconColorMode = mode;
     AppSettingsRepository.setIconColorMode(mode);
+    this.refreshSettingsView();
   }
 
   private iconFilter(color: string): drawing.ColorFilter {
@@ -239,10 +335,12 @@ struct SettingsPage {
   private setLanguage(language: string): void {
     this.language = language;
     AppSettingsRepository.setLanguage(language);
+    this.refreshSettingsView();
     this.toast(I18n.t(language, 'settings.languageToast'));
   }
 
   private languageSummaryText(): string {
+    if (this.language === LANG_SYSTEM) return this.t('common.system');
     const effectiveLanguage: string = AppSettingsRepository.effectiveLanguage(this.language);
     const effectiveName: string = I18n.t(effectiveLanguage,
       effectiveLanguage === LANG_EN ? 'common.english' : 'common.chinese');
@@ -270,7 +368,8 @@ struct SettingsPage {
       Blank().width(44)
     }
     .width('100%')
-    .height(64)
+    .height(50)
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) })
     .padding({ left: 14, right: 14, top: 8 })
   }
 
@@ -313,6 +412,56 @@ struct SettingsPage {
   }
 
   @Builder
+  ChoicePickerPopup() {
+    Column() {
+      ForEach(this.choicePickerItems, (item: MenuElement) => {
+        Row() {
+          Text(item.value).fontSize(14).fontColor(this.textPrimary()).layoutWeight(1)
+          if (item.value === this.choicePickerValue) {
+            Circle().width(6).height(6).fill(this.accentColor)
+          }
+        }
+        .width('100%').height(40).padding({ left: 12, right: 12 })
+        .backgroundColor(item.value === this.choicePickerValue ? this.iconSoftBg() : Color.Transparent)
+        .borderRadius(9)
+        .onClick(() => {
+          item.action();
+          this.showChoicePicker = false;
+        })
+      })
+    }.width(178).padding(6).backgroundColor(this.cardBg()).borderRadius(12)
+      .border({ width: 1, color: this.lineColor() })
+  }
+
+  private openChoicePicker(id: string, value: string, items: MenuElement[]): void {
+    this.choicePickerId = id;
+    this.choicePickerValue = value;
+    this.choicePickerItems = items;
+    this.showChoicePicker = true;
+  }
+
+  @Builder
+  ChoiceControl(id: string, value: string, items: MenuElement[]) {
+    Row({ space: 5 }) {
+      Text(value).fontSize(13).fontColor(this.textPrimary()).maxLines(1)
+      Image($rawfile('ft_up.svg')).width(14).height(14).rotate({ angle: 180 })
+        .colorFilter(this.iconFilter(AppTheme.textMuted(this.themeMode)))
+    }
+    .height(34)
+    .padding({ left: 10, right: 8 })
+    .backgroundColor(this.chipBg())
+    .borderRadius(10)
+    .onClick(() => this.openChoicePicker(id, value, items))
+    .bindPopup(this.showChoicePicker && this.choicePickerId === id, {
+      builder: this.ChoicePickerPopup.bind(this), placement: Placement.BottomRight,
+      popupColor: Color.Transparent, enableArrow: false,
+      onStateChange: (event) => {
+        if (!event.isVisible && this.choicePickerId === id) this.showChoicePicker = false;
+      }
+    })
+  }
+
+  @Builder
   ThemeModeRow(showDivider: boolean = true) {
     Column() {
       Row() {
@@ -322,18 +471,14 @@ struct SettingsPage {
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.textPrimary())
-          Text(this.themeMode === THEME_DARK ? this.t('common.dark') : this.t('common.light'))
+          Text(this.themeModeLabel())
             .fontSize(12)
             .fontColor(this.textSecond())
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Row({ space: 8 }) {
-          this.SegmentButton(this.t('common.light'), this.themeMode !== THEME_DARK, 64,
-            () => this.setThemeMode(THEME_LIGHT))
-          this.SegmentButton(this.t('common.dark'), this.themeMode === THEME_DARK, 64,
-            () => this.setThemeMode(THEME_DARK))
-        }
+        this.ChoiceControl('theme', this.themeModeLabel(),
+          this.themeMenu())
       }
       .width('100%')
       .height(OptionLayout.SEGMENT_ROW_HEIGHT)
@@ -348,7 +493,7 @@ struct SettingsPage {
   IconColorRow(showDivider: boolean = true) {
     Column() {
       Row() {
-        this.IconBox($rawfile('settings_palette.svg'), '#D84E78')
+      this.IconBox($rawfile('iconoir_color_filter.svg'), '#D84E78')
         Column({ space: 1 }) {
           Text(this.t('settings.iconColor')).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
           Text(this.t('settings.iconColorSub')).fontSize(12).fontColor(this.textSecond()).maxLines(1)
@@ -387,13 +532,7 @@ struct SettingsPage {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Row({ space: 6 }) {
-          this.SegmentButton(this.t('common.system'), this.language === LANG_SYSTEM, 60,
-            () => this.setLanguage(LANG_SYSTEM))
-          this.SegmentButton(this.t('common.zhShort'), this.language === LANG_ZH, 44,
-            () => this.setLanguage(LANG_ZH))
-          this.SegmentButton('EN', this.language === LANG_EN, 44, () => this.setLanguage(LANG_EN))
-        }
+        this.ChoiceControl('language', this.languageSummaryText(), this.languageMenu())
       }
       .width('100%')
       .height(OptionLayout.SEGMENT_ROW_HEIGHT)
@@ -440,6 +579,24 @@ struct SettingsPage {
   }
 
   @Builder
+  ChoiceValueRow(icon: Resource, title: string, value: string, color: string, items: MenuElement[],
+    showDivider: boolean = true) {
+    Column() {
+      Row() {
+        this.IconBox(icon, color)
+        Column({ space: 1 }) {
+          Text(title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.textPrimary())
+          Text(value).fontSize(12).fontColor(this.textSecond())
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        this.ChoiceControl(title, value, items)
+      }
+      .width('100%').height(OptionLayout.ROW_HEIGHT)
+      .padding({ left: OptionLayout.HORIZONTAL_PADDING, right: OptionLayout.HORIZONTAL_PADDING })
+      if (showDivider) Divider().color(this.lineColor()).margin({ left: OptionLayout.DIVIDER_START })
+    }
+  }
+
+  @Builder
   ToggleRow(icon: Resource, title: string, enabled: boolean, color: string, action: (value: boolean) => void,
     showDivider: boolean = true) {
     Column() {
@@ -480,8 +637,8 @@ struct SettingsPage {
             this.LanguageRow()
             this.ThemeModeRow()
             this.IconColorRow()
-            this.ValueRow($rawfile('settings_display.svg'), this.t('settings.fontSize'), this.fontSizeLabel(), '#7356E8',
-              () => this.cycleFontSize(), false)
+          this.ChoiceValueRow($rawfile('iconoir_text_size.svg'), this.t('settings.fontSize'),
+              this.sizeLabel(this.appFontSizeMode), '#7356E8', this.sizeMenu(false), false)
           }
           .width('92%')
           .backgroundColor(this.cardBg())
@@ -490,12 +647,12 @@ struct SettingsPage {
 
           this.SectionTitle(this.t('settings.files'))
           Column() {
-            this.ToggleRow($rawfile('settings_folder.svg'), this.t('settings.autoSave'), this.autoSave, '#6554D9',
+          this.ToggleRow($rawfile('iconoir_floppy_disk.svg'), this.t('settings.autoSave'), this.autoSave, '#6554D9',
               (value: boolean) => { this.autoSave = value; AppSettingsRepository.setAutoSave(value); })
-            this.ToggleRow($rawfile('settings_update.svg'), this.t('settings.autoCompress'), this.autoCompress, '#FF9F0A',
+          this.ToggleRow($rawfile('iconoir_compress.svg'), this.t('settings.autoCompress'), this.autoCompress, '#FF9F0A',
               (value: boolean) => { this.autoCompress = value; AppSettingsRepository.setAutoCompress(value); })
-            this.ValueRow($rawfile('ft_file.svg'), this.t('settings.maxFile'), this.maxFileSizeMb.toString() + ' MB', '#0A84FF',
-              () => this.cycleMaxFileSize(), false)
+            this.ChoiceValueRow($rawfile('ft_file.svg'), this.t('settings.maxFile'),
+              this.maxFileSizeMb.toString() + ' MB', '#0A84FF', this.maxFileMenu(), false)
           }
           .width('92%')
           .backgroundColor(this.cardBg())
@@ -510,11 +667,11 @@ struct SettingsPage {
 
           this.SectionTitle(this.t('settings.storage'))
           Column() {
-            this.ValueRow($rawfile('settings_update.svg'), this.t('settings.importExport'), this.t('settings.importExportSub'), '#22C55E',
+          this.ValueRow($rawfile('iconoir_upload_data_window.svg'), this.t('settings.importExport'), this.t('settings.importExportSub'), '#22C55E',
               () => router.pushUrl({ url: 'pages/ConnectionImportExportPage' }))
-            this.ValueRow($rawfile('ft_delete.svg'), this.t('settings.clearCache'), this.t('settings.clearCacheSub'), '#FF2965',
+          this.ValueRow($rawfile('iconoir_trash.svg'), this.t('settings.clearCache'), this.t('settings.clearCacheSub'), '#FF2965',
               () => this.clearCache())
-            this.ValueRow($rawfile('settings_server.svg'), this.t('settings.storageSpace'),
+          this.ValueRow($rawfile('iconoir_hard_drive.svg'), this.t('settings.storageSpace'),
               this.storageSummary.length > 0 ? this.storageSummary : this.t('settings.storageSpaceSub'), '#32B4DE',
               () => this.refreshStorageSummary(), false)
           }
@@ -525,16 +682,17 @@ struct SettingsPage {
 
           this.SectionTitle(this.t('mine.terminal'))
           Column() {
-            this.ValueRow($rawfile('settings_display.svg'), this.t('terminalSettings.font'), this.terminalFontFamily, '#0A84FF',
-              () => this.cycleFontFamily())
-            this.ValueRow($rawfile('settings_palette.svg'), this.t('terminalSettings.theme'),
-              this.themeMode === THEME_DARK ? this.t('common.dark') : this.t('common.light'), '#6554D9',
-              () => this.setThemeMode(this.themeMode === THEME_DARK ? THEME_LIGHT : THEME_DARK))
-            this.ValueRow($rawfile('settings_tune.svg'), this.t('terminalSettings.fontSize'),
-              this.fontSizeLabel(), '#20B8E6', () => this.cycleFontSize())
-            this.ValueRow($rawfile('settings_terminal.svg'), this.t('terminalSettings.keyboard'),
-              this.terminalExtraKeysEnabled ? this.t('common.enabled') : this.t('common.disabled'), '#FF9F0A',
-              () => this.toggleExtraKeys(), false)
+            this.ChoiceValueRow($rawfile('settings_display.svg'), this.t('terminalSettings.font'),
+              this.terminalFontFamily, '#0A84FF', this.terminalFamilyMenu())
+          this.ChoiceValueRow($rawfile('iconoir_half_moon.svg'), this.t('terminalSettings.theme'),
+              this.terminalThemeLabel(),
+              '#6554D9', this.terminalThemeMenu())
+          this.ChoiceValueRow($rawfile('iconoir_text_arrows_up_down.svg'), this.t('terminalSettings.fontSize'),
+              this.sizeLabel(this.terminalFontSizeMode), '#20B8E6', this.sizeMenu(true))
+            this.ToggleRow($rawfile('settings_terminal.svg'), this.t('terminalSettings.keyboard'),
+              this.terminalExtraKeysEnabled, '#FF9F0A', (value: boolean) => {
+                this.terminalExtraKeysEnabled = value; AppSettingsRepository.setTerminalExtraKeys(value);
+              }, false)
           }
           .width(OptionLayout.CARD_WIDTH)
           .backgroundColor(this.cardBg())
@@ -542,14 +700,17 @@ struct SettingsPage {
           .clip(true)
           .margin({ bottom: 24 })
         }
+        .id('settings-page-content-' + this.settingsRevision.toString() + '-' + this.effectiveThemeMode)
         .width('100%')
         .alignItems(HorizontalAlign.Center)
       }
       .layoutWeight(1)
       .backgroundColor(this.pageBg())
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
     }
     .width('100%')
     .height('100%')
+    .justifyContent(FlexAlign.Start)
     .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
     .backgroundColor(this.pageBg())
   }

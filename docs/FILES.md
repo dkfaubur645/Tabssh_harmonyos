@@ -3,19 +3,21 @@
 - `AppScope/`：Bundle、版本和应用资源。
 - `entry/src/main/ets/pages/`：ArkUI 页面集合。
 - `entry/src/main/ets/pages/ConnectionEditPage.ets`：连接新增/编辑页；支持分组、密码/私钥、HostKey 信任、Auto/IPv4/IPv6、终端类型、连接后脚本和超时。密码与私钥口令由 Asset Store 加密保存，RDB 中始终脱敏。
-- `entry/src/main/ets/pages/LocalTerminalPage.ets`：应用沙箱本地诊断命令台，明确不冒充系统 shell。
+- 连接页“本地终端”入口不再维护独立诊断界面，直接复用 `TerminalPage.ets` 的 SSH 终端交互、扩展键盘、主题和字号能力。
 - `entry/src/main/ets/pages/CredentialManagerPage.ets`：列出已保存连接的 Asset Store 凭据状态，支持不显示明文地清除密码/口令。
 - `entry/src/main/ets/pages/RedisClientPage.ets`：基于 TCP 和 RESP 的 Redis 连接、AUTH、命令发送与响应显示页。
 - `entry/src/main/ets/pages/OpsNotesPage.ets`：基于 Preferences 的本地运维备忘录，支持保存、清空和时间戳。
 - `entry/src/main/ets/entryability/EntryAbility.ets`：Stage 入口；初始化 RDB-backed 仓库，开启全屏布局、透明系统栏、窗口隐私保护，并把系统/挖孔/手势避让区写入 `AppStorage`。
 - `entry/src/main/ets/pages/Index.ets`：首页/工作台/连接/监控/设置主页面；工作台主机管理卡片左侧点击进入已保存主机独立页，右侧添加按钮保留原新增主机流程，卡片下方不再显示三个主机选项行，也不内联显示保存主机详情；连接页已移除 logo 下方 SSH/二进制横幅，并把原保存列表位置改为最近 10 条连接历史摘要；设置 Tab 已直接展开主题/语言、文件、缓存、终端、工具和关于分组，并读取全屏避让区 padding；顶部 Logo/标题区使用半透明紧凑渐变和 `headerStatusInset()` 贴近状态栏安全区。
 - `entry/src/main/ets/pages/SavedHostsPage.ets`：已保存主机独立管理页面；承载搜索、分组筛选、排序、收藏、连接、编辑、批量收藏/移组/删除和 `profileRefreshToken` 变更刷新。
-- `entry/src/main/ets/pages/ToolboxPage.ets`：工具箱页；工作台右上角和“设置 / 工具 / 工具箱”入口均进入该页，使用已登记 ProIcons 资源展示网络、系统、开发工具分类、搜索和本机信息卡；首批纯 ArkTS / 纯 HarmonyOS 工具已支持 JSON 格式化/压缩、Base64 编解码、FNV-1a 快速校验、文本统计、颜色转换、单位换算、系统/存储/IP 基础信息、公网 IP、IP 详情全部网络/多网卡枚举、受控子网发现、访问审计跳转、默认网络/DNS/网关/路由/地址族摘要、TCP 连通性、ICMP 等价验收、端口扫描、HTTP 下载/上传测速、Nginx 配置摘要/同输入变量展开/include 检出/外部 include 导入展开和 QR Version 2-L 矩阵、二维码预览、SVG 保存写入/回读。
+- `entry/src/main/ets/pages/ToolboxPage.ets`：工具箱页；搜索与单项分类选择器同处一行，工具图标带四字以内说明，打开工具后以工具面板替换列表区。页面存活期间启动带临时口令的 `8022/tcp` 局域网远程沙箱终端。首批纯 ArkTS / 纯 HarmonyOS 工具已支持 JSON、编码、文本、颜色、单位、系统/存储/IP、网络拓扑、连通性、扫描、测速、Nginx 和二维码等能力。
+- `entry/src/main/cpp/local_shell.cpp` / `local_shell.h`：本地与远程沙箱 Shell 后端；依次尝试 PTY、管道 Shell 和应用内置命令回退，支持应用可见文件操作、网络诊断、`appinfo` 和 libssh2 SSH 客户端桥接。
+- `entry/src/main/ets/pages/MonitorWebPage.ets`：监控设备极简网页入口；地址仅由已连接 SSH 会话检测监听端口生成，不提供地址栏、编辑或浏览器菜单，使用系统 ArkWeb 提供网页点击、输入、滚动与历史返回。
 - `entry/src/main/ets/pages/ConnectionGroupPage.ets`：连接分组管理页；保持现有白色圆角卡片、浅蓝背景和 ProIcons 风格，使用 RDB-backed 仓库，支持新建、改名、换色、上移/下移、折叠和空分组处理，页面已注册路由并已从首页工作台/连接页接入，仍待完整设备点击和跨重启验证。
 - `entry/src/main/ets/pages/AuditLogPage.ets`：访问日志页；使用 RDB-backed 摘要日志，展示连接认证结果、批量操作和分组变更，不展示命令输出或凭据；支持 summary-only JSON 导出并唤起系统保存选择器，已从首页工作台入口接入，并随页面根容器接入全屏避让。
 - `entry/src/main/ets/pages/ConnectionHistoryPage.ets`：连接历史页；对齐 Android `ConnectionHistoryActivity` 的只读历史视图，基于 RDB profile 统计字段展示历史主机、成功主机、失败记录和最近连接摘要。
 - `entry/src/main/ets/pages/ConnectionImportExportPage.ets`：连接导入导出页；对齐 Android `ImportExportActivity` 的安全核心路径，支持 OpenSSH config 和脱敏 JSON 连接备份导入/导出，使用系统文件选择器并接入全屏避让。
-- `entry/src/main/resources/base/profile/main_pages.json`：页面路由清单；包含主页、SSH/SFTP/转发、连接管理、工具箱、本地诊断、凭据管理、Redis 和运维备忘等全部已注册页面。
+- `entry/src/main/resources/base/profile/main_pages.json`：页面路由清单；包含主页、SSH/SFTP/转发、连接管理、工具箱、凭据管理、Redis 和运维备忘等全部已注册页面。
 - `entry/src/main/ets/common/`：模型、Native 包装、会话管理和 RDB-backed 仓库。
 - `entry/src/main/ets/common/AppSettings.ets`：应用级主题和语言偏好；用 HarmonyOS `preferences` 持久化，并用 `AppStorage` 驱动页面即时刷新；语言支持 `system/zh/en`，系统模式通过 `@ohos.i18n` 解析首选系统语言后归一到中文/English。
 - `entry/src/main/ets/common/AppTheme.ets`：浅色/深色主题色板；除页面、渐变和胶囊外，还提供危险、警告、成功、信息等高对比语义文字色和选中控件颜色。

@@ -33,14 +33,17 @@ struct CredentialManagerPage {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Top }) {
       Row() {
         Image($rawfile('ft_back.svg')).width(24).height(24).margin({ left: 10, right: 10 })
           .colorFilter(createIconColorFilter(AppTheme.textPrimary(this.themeMode))).onClick(() => router.back())
         Text(this.t('credentials.title')).fontSize(22).fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textPrimary(this.themeMode)).layoutWeight(1).textAlign(TextAlign.Center)
         Blank().width(44)
-      }.width('100%').height(64).padding({ left: 14, right: 14, top: 8 })
+      }.width('100%').height(50).padding({ left: 14, right: 14, top: 2 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) }).zIndex(2)
+      Column() {
+      Blank().height(50)
       List({ space: 8 }) {
         ForEach(this.profiles, (profile: ConnectionProfile) => {
           ListItem() {
@@ -59,9 +62,11 @@ struct CredentialManagerPage {
           }
         }, (profile: ConnectionProfile) => profile.id)
       }.width('92%').layoutWeight(1)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       Text(this.t('credentials.hint')).fontSize(12).fontColor(AppTheme.textSecond(this.themeMode))
         .width('88%').margin({ top: 8, bottom: 12 })
-    }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
+      }.width('100%').height('100%').justifyContent(FlexAlign.Start).alignItems(HorizontalAlign.Center).zIndex(1)
+    }.width('100%').height('100%').alignContent(Alignment.Top)
       .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
       .backgroundColor(AppTheme.pageBg(this.themeMode))
   }

@@ -25,15 +25,19 @@ function Remove-ProjectGeneratedPath([string]$Path, [string]$AllowedRoot) {
   if ($containsApk) {
     throw "Refusing to clean a path containing APK files: $full"
   }
-  Remove-Item -LiteralPath $full -Recurse -Force
-  Write-Host "Removed $full"
+  try {
+    Remove-Item -LiteralPath $full -Recurse -Force
+    Write-Host "Removed $full"
+  } catch {
+    Write-Warning "Skipped locked generated path: $full ($($_.Exception.Message))"
+  }
 }
 
 $repoTargets = if ($BuildOnly) {
   @("build", "entry\build", "entry\.cxx")
 } else {
   @(
-    ".appanalyzer", ".codeartsdoer", ".hvigor", ".hvigor_home", ".idea", ".vscode",
+    ".appanalyzer", ".codegraph", ".codeartsdoer", ".hvigor", ".hvigor_home", ".idea", ".vscode",
     "build", "entry\build", "entry\.cxx", "entry\.preview", "oh_modules", "entry\oh_modules", "node_modules"
   )
 }
@@ -42,6 +46,9 @@ foreach ($relative in $repoTargets) {
 }
 Get-ChildItem -LiteralPath $projectRoot -File -Force -ErrorAction SilentlyContinue |
   Where-Object { $_.Extension -in @(".dmp", ".log", ".tmp") } |
+  ForEach-Object { Remove-ProjectGeneratedPath $_.FullName $projectRoot }
+Get-ChildItem -LiteralPath $projectRoot -File -Force -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -like "vm_*.jpeg" -or $_.Name -like "vm_*.json" } |
   ForEach-Object { Remove-ProjectGeneratedPath $_.FullName $projectRoot }
 
 if ($IncludeExternalBuild) {

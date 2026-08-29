@@ -80,14 +80,17 @@ struct RedisClientPage {
   aboutToDisappear(): void { this.disconnect(); }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Top }) {
       Row() {
         Image($rawfile('ft_back.svg')).width(24).height(24).margin({ left: 10, right: 10 })
           .colorFilter(createIconColorFilter(AppTheme.textPrimary(this.themeMode))).onClick(() => router.back())
         Text(this.t('redis.title')).fontSize(22).fontWeight(FontWeight.Bold)
           .fontColor(AppTheme.textPrimary(this.themeMode)).layoutWeight(1).textAlign(TextAlign.Center)
         Circle().width(10).height(10).fill(this.connected ? '#22C55E' : '#94A3B8').margin({ right: 16 })
-      }.width('100%').height(64).padding({ left: 14, right: 14, top: 8 })
+      }.width('100%').height(50).padding({ left: 14, right: 14, top: 2 })
+    .linearGradient({ angle: 180, colors: AppTheme.headerGradient(this.themeMode) }).zIndex(2)
+      Column() {
+      Blank().height(50)
       Column({ space: 8 }) {
         Row({ space: 8 }) {
           TextInput({ text: this.host, placeholder: '127.0.0.1' }).layoutWeight(1)
@@ -110,6 +113,7 @@ struct RedisClientPage {
           .fontFamily('monospace').fontSize(12).fontColor(AppTheme.textPrimary(this.themeMode)).copyOption(CopyOptions.LocalDevice)
       }.width('92%').layoutWeight(1).padding(12).margin({ top: 10 })
         .backgroundColor(AppTheme.cardBg(this.themeMode)).borderRadius(16)
+        .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       Row({ space: 8 }) {
         TextInput({ text: this.command, placeholder: 'PING' }).layoutWeight(1).fontFamily('monospace')
           .onChange((value: string) => this.command = value).enterKeyType(EnterKeyType.Send).onSubmit(() => this.send())
@@ -117,7 +121,8 @@ struct RedisClientPage {
           .backgroundColor(AppTheme.controlBg(this.themeMode))
           .backgroundColor(AppTheme.iconSoftBg(this.themeMode)).onClick(() => this.send())
       }.width('92%').margin({ top: 10, bottom: 10 })
-    }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
+      }.width('100%').height('100%').justifyContent(FlexAlign.Start).alignItems(HorizontalAlign.Center).zIndex(1)
+    }.width('100%').height('100%').alignContent(Alignment.Top)
       .padding({ top: this.avoidStatusBarHeight, bottom: this.avoidNavigationBarHeight })
       .backgroundColor(AppTheme.pageBg(this.themeMode))
   }
