@@ -8,12 +8,17 @@ import connection from '@ohos.net.connection';
 import http from '@ohos.net.http';
 import { createIconColorFilter } from '../common/IconUtils';
 import { AppTheme } from '../common/AppTheme';
-import { LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
+import { EFFECTIVE_THEME_KEY, LANG_ZH, THEME_LIGHT } from '../common/AppSettings';
 import { I18n } from '../common/I18n';
 import { ProfileRepository } from '../common/storage/ProfileRepository';
 import { ConnectionProfile } from '../common/models/ConnectionProfile';
 import { NativeJsonResult, NativeSshCore } from '../common/native/NativeSshCore';
 import util from '@ohos.util';
+import { scanBarcode, scanCore, generateBarcode, detectBarcode, customScan } from '@kit.ScanKit';
+import image from '@ohos.multimedia.image';
+import { componentSnapshot } from '@kit.ArkUI';
+import abilityAccessCtrl, { Permissions, PermissionRequestResult } from '@ohos.abilityAccessCtrl';
+import { BusinessError } from '@ohos.base';
 
 interface ToolboxItem {
   titleKey: string;
@@ -86,6 +91,28 @@ struct ToolboxPage {
   @State qrRows: QrVisualRow[] = [];
   @State qrSvgText: string = '';
   @State qrExporting: boolean = false;
+  @State qrTemplateMode: string = 'text';
+  @State qrContactName: string = '';
+  @State qrContactPhone: string = '';
+  @State qrEmailAddress: string = '';
+  @State qrEmailSubject: string = '';
+  @State qrEmailBody: string = '';
+  @State qrSmsPhone: string = '';
+  @State qrSmsBody: string = '';
+  @State qrWifiName: string = '';
+  @State qrWifiPassword: string = '';
+  @State qrWebsiteUrl: string = '';
+  @State codeMode: string = 'qr';
+  @State qrCorrection: string = 'M';
+  @State qrStyle: string = 'square';
+  @State qrLogo: string = 'none';
+  @State qrLogoUri: string = '';
+  @State qrColorMode: string = 'colorful';
+  @State qrOptionRevision: number = 0;
+  @State generatedCodeImage: image.PixelMap | undefined = undefined;
+  @State scanMode: string = 'auto';
+  @State scanCameraActive: boolean = false;
+  @State scanCameraStarting: boolean = false;
   @State nginxIncludeText: string = '';
   @State nginxIncludeSummary: string = '';
   @State nginxImporting: boolean = false;
@@ -98,6 +125,11 @@ struct ToolboxPage {
   @State speedKbps: number = 0;
   @State speedElapsedMs: number = 0;
   @State speedBytes: number = 0;
+  @State speedPingMs: number = 0;
+  @State speedJitterMs: number = 0;
+  @State speedDownloadMbps: number = 0;
+  @State speedUploadMbps: number = 0;
+  @State speedProgress: number = 0;
   @State showToolDetails: boolean = false;
   @State debugAddress: string = '';
   @State debugRunning: boolean = false;
@@ -105,6 +137,7 @@ struct ToolboxPage {
   @StorageProp('avoidStatusBarHeight') avoidStatusBarHeight: number = 0;
   @StorageProp('avoidNavigationBarHeight') avoidNavigationBarHeight: number = 0;
   @StorageLink('appThemeMode') themeMode: string = THEME_LIGHT;
+  @StorageLink(EFFECTIVE_THEME_KEY) effectiveTheme: string = THEME_LIGHT;
   @StorageLink('appLanguage') language: string = LANG_ZH;
 
   private readonly accentColor: string = '#0A84FF';
@@ -114,6 +147,7 @@ struct ToolboxPage {
   private readonly debugToken: string = (100000 + Math.floor(Math.random() * 900000)).toString();
   private readonly decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
   private debugServer: socket.TCPSocketServer | undefined = undefined;
+  private scanSurfaceController: XComponentController = new XComponentController();
   private readonly tools: ToolboxItem[] = [
     { titleKey: 'toolbox.topology', subtitleKey: 'toolbox.topologySub', category: 'network', icon: $rawfile('settings_network.svg'), color: '#8B5CF6', bgColor: '#F3E8FF' },
     { titleKey: 'toolbox.speed', subtitleKey: 'toolbox.speedSub', category: 'network', icon: $rawfile('iconoir_dashboard_speed.svg'), color: '#EF4444', bgColor: '#FFE4E6' },
@@ -127,6 +161,7 @@ struct ToolboxPage {
     { titleKey: 'toolbox.json', subtitleKey: 'toolbox.jsonSub', category: 'develop', icon: $rawfile('iconoir_code_brackets.svg'), color: '#4661E6', bgColor: '#E0E7FF' },
     { titleKey: 'toolbox.encode', subtitleKey: 'toolbox.encodeSub', category: 'develop', icon: $rawfile('iconoir_data_transfer_both.svg'), color: '#7C3AED', bgColor: '#EDE9FE' },
     { titleKey: 'toolbox.qr', subtitleKey: 'toolbox.qrSub', category: 'develop', icon: $rawfile('iconoir_qr_code.svg'), color: '#10B981', bgColor: '#D1FAE5' },
+    { titleKey: 'toolbox.scanQr', subtitleKey: 'toolbox.scanQrSub', category: 'develop', icon: $rawfile('iconoir_scan_qr_code.svg'), color: '#0284C7', bgColor: '#E0F2FE' },
     { titleKey: 'toolbox.color', subtitleKey: 'toolbox.colorSub', category: 'develop', icon: $rawfile('iconoir_color_filter.svg'), color: '#E11D48', bgColor: '#FCE7F3' },
     { titleKey: 'toolbox.text', subtitleKey: 'toolbox.textSub', category: 'develop', icon: $rawfile('iconoir_page_edit.svg'), color: '#3347A8', bgColor: '#E0E7FF' },
     { titleKey: 'toolbox.unit', subtitleKey: 'toolbox.unitSub', category: 'develop', icon: $rawfile('iconoir_ruler.svg'), color: '#EA580C', bgColor: '#FFEDD5' }
@@ -152,6 +187,15 @@ struct ToolboxPage {
 
   aboutToDisappear(): void {
     this.stopDebugServer();
+    this.stopCameraScan();
+  }
+
+  onBackPress(): boolean {
+    if (this.activeToolKey.length > 0) {
+      this.closeTool();
+      return true;
+    }
+    return false;
   }
 
   private async attachDebugClient(client: socket.TCPSocketConnection): Promise<void> {
@@ -258,14 +302,17 @@ struct ToolboxPage {
   }
 
   private pageBg(): string {
+    this.effectiveTheme;
     return AppTheme.pageBg(this.themeMode);
   }
 
   private cardBg(): string {
+    this.effectiveTheme;
     return AppTheme.cardBg(this.themeMode);
   }
 
   private elevatedBg(): string {
+    this.effectiveTheme;
     return AppTheme.elevatedBg(this.themeMode);
   }
 
@@ -299,6 +346,82 @@ struct ToolboxPage {
         }
       };
     });
+  }
+
+  private qrCorrectionMenu(): MenuElement[] {
+    return ['L', 'M', 'Q', 'H'].map((value: string): MenuElement => ({
+      value: value + (value === 'L' ? ' 7%' : value === 'M' ? ' 15%' : value === 'Q' ? ' 25%' : ' 30%'),
+      action: (): void => { this.qrCorrection = value; this.qrOptionRevision++; this.regenerateCode(); }
+    }));
+  }
+
+  private qrTemplateMenu(): MenuElement[] {
+    return ['text', 'contact', 'email', 'sms', 'wifi', 'website'].map((value: string): MenuElement => ({
+      value: this.qrTemplateLabel(value), action: (): void => { this.applyQrTemplate(value); this.qrOptionRevision++; }
+    }));
+  }
+
+  private qrTemplateLabel(value: string): string {
+    return this.t('toolbox.qr' + value.substring(0, 1).toUpperCase() + value.substring(1));
+  }
+
+  private qrStyleMenu(): MenuElement[] {
+    return ['square', 'pixel', 'dot'].map((value: string): MenuElement => ({
+      value: this.qrStyleLabel(value), action: (): void => { this.qrStyle = value; this.qrOptionRevision++; this.regenerateCode(); }
+    }));
+  }
+
+  private qrLogoMenu(): MenuElement[] {
+    return [
+      { value: this.qrLogoLabel('none'), action: (): void => {
+        this.qrLogo = 'none'; this.qrLogoUri = ''; this.qrOptionRevision++; this.regenerateCode();
+      } },
+      { value: this.qrLogoLabel('import'), action: (): void => { this.importQrLogo(); } }
+    ];
+  }
+
+  private qrColorMenu(): MenuElement[] {
+    return ['colorful', 'blue', 'purple', 'green', 'orange', 'black'].map((value: string): MenuElement => ({
+      value: this.qrColorLabel(value), action: (): void => { this.qrColorMode = value; this.qrOptionRevision++; this.regenerateCode(); }
+    }));
+  }
+
+  private qrStyleLabel(value: string): string {
+    if (value === 'pixel') return this.t('toolbox.qrStylePixel');
+    if (value === 'dot') return this.t('toolbox.qrStyleDot');
+    return this.t('toolbox.qrStyleSquare');
+  }
+
+  private qrLogoLabel(value: string): string {
+    if (value === 'import') return this.t('toolbox.qrLogoImport');
+    return this.t('toolbox.qrLogoNone');
+  }
+
+  private async importQrLogo(): Promise<void> {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const photoPicker: picker.PhotoViewPicker = new picker.PhotoViewPicker(context);
+      const result: picker.PhotoSelectResult = await photoPicker.select({
+        MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE,
+        maxSelectNumber: 1
+      });
+      if (result.photoUris.length > 0) {
+        this.qrLogoUri = result.photoUris[0];
+        this.qrLogo = 'import';
+        this.qrOptionRevision++;
+        this.regenerateCode();
+      }
+    } catch (error) {
+      this.toolOutput = this.t('toolbox.convertError') + this.errorMessage(error as Error);
+    }
+  }
+
+  private qrColorLabel(value: string): string {
+    return this.t('toolbox.qrColor' + value.substring(0, 1).toUpperCase() + value.substring(1));
+  }
+
+  private regenerateCode(): void {
+    if (this.generatedCodeImage !== undefined || this.qrFormPayload().length > 0) this.generateVisualCode();
   }
 
   private toolShortTitle(item: ToolboxItem): string {
@@ -341,7 +464,7 @@ struct ToolboxPage {
       return '1';
     }
     if (toolKey === 'toolbox.speed') {
-      return 'https://www.example.com/';
+      return 'https://speed.cloudflare.com';
     }
     if (toolKey === 'toolbox.nginx') {
       return 'upstream app { server 10.0.0.2:8080; }\nset $target http://app;\ninclude conf.d/*.conf;\nserver { listen 80; server_name example.com; location / { proxy_pass $target; } }';
@@ -376,6 +499,11 @@ struct ToolboxPage {
     this.speedKbps = 0;
     this.speedElapsedMs = 0;
     this.speedBytes = 0;
+    this.speedPingMs = 0;
+    this.speedJitterMs = 0;
+    this.speedDownloadMbps = 0;
+    this.speedUploadMbps = 0;
+    this.speedProgress = 0;
     this.showToolDetails = false;
     if (item.titleKey === 'toolbox.json') {
       this.formatJson(true);
@@ -404,11 +532,15 @@ struct ToolboxPage {
     } else if (item.titleKey === 'toolbox.portScan') {
       this.toolOutput = this.t('toolbox.portScanReady');
     } else if (item.titleKey === 'toolbox.qr') {
-      this.generateQrPayload();
+      this.generatedCodeImage = undefined;
+      this.toolOutput = this.t('toolbox.qrFormHint');
+    } else if (item.titleKey === 'toolbox.scanQr') {
+      this.toolOutput = this.t('toolbox.scanQrReady');
     }
   }
 
   private closeTool(): void {
+    this.stopCameraScan();
     this.activeToolKey = '';
     this.toolInput = '';
     this.toolOutput = '';
@@ -419,6 +551,190 @@ struct ToolboxPage {
     this.topologyNodes = [];
     this.portVisualResults = [];
     this.showToolDetails = false;
+  }
+
+  private applyQrTemplate(mode: string): void {
+    this.qrTemplateMode = mode;
+    this.generatedCodeImage = undefined;
+    if (mode === 'contact') {
+      this.qrContactName = '';
+      this.qrContactPhone = '';
+    } else if (mode === 'email') {
+      this.qrEmailAddress = '';
+      this.qrEmailSubject = '';
+      this.qrEmailBody = '';
+    } else if (mode === 'sms') {
+      this.qrSmsPhone = '';
+      this.qrSmsBody = '';
+    } else if (mode === 'wifi') {
+      this.qrWifiName = '';
+      this.qrWifiPassword = '';
+    } else if (mode === 'website') {
+      this.qrWebsiteUrl = '';
+    } else {
+      this.toolInput = '';
+    }
+    this.qrRows = [];
+    this.qrSvgText = '';
+    this.toolOutput = this.t('toolbox.qrFormHint');
+  }
+
+  private escapeQrField(value: string): string {
+    return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/:/g, '\\:').replace(/,/g, '\\,');
+  }
+
+  private qrFormPayload(): string {
+    if (this.qrTemplateMode === 'contact') {
+      if (this.qrContactName.trim().length === 0 || this.qrContactPhone.trim().length === 0) return '';
+      return 'MECARD:N:' + this.escapeQrField(this.qrContactName.trim()) + ';TEL:' +
+        this.escapeQrField(this.qrContactPhone.trim()) + ';;';
+    }
+    if (this.qrTemplateMode === 'email') {
+      if (this.qrEmailAddress.trim().length === 0) return '';
+      return 'mailto:' + this.qrEmailAddress.trim() + '?subject=' + encodeURIComponent(this.qrEmailSubject) +
+        '&body=' + encodeURIComponent(this.qrEmailBody);
+    }
+    if (this.qrTemplateMode === 'sms') {
+      if (this.qrSmsPhone.trim().length === 0) return '';
+      return 'SMSTO:' + this.escapeQrField(this.qrSmsPhone.trim()) + ':' + this.escapeQrField(this.qrSmsBody);
+    }
+    if (this.qrTemplateMode === 'wifi') {
+      if (this.qrWifiName.trim().length === 0) return '';
+      return 'WIFI:T:WPA;S:' + this.escapeQrField(this.qrWifiName.trim()) + ';P:' +
+        this.escapeQrField(this.qrWifiPassword) + ';;';
+    }
+    if (this.qrTemplateMode === 'website') return this.qrWebsiteUrl.trim();
+    return this.toolInput.trim();
+  }
+
+  private qrValidationError(): string {
+    const phonePattern: RegExp = /^[+0-9() .-]+$/;
+    const controlPattern: RegExp = /[\u0000-\u001F\u007F]/;
+    if (this.qrTemplateMode === 'contact') {
+      const name: string = this.qrContactName.trim();
+      const phone: string = this.qrContactPhone.trim();
+      if (name.length === 0 || phone.length === 0) return this.t('toolbox.qrRequiredError');
+      if (name.length > 80 || controlPattern.test(name)) return this.t('toolbox.qrNameError');
+      if (!phonePattern.test(phone) || phone.replace(/\D/g, '').length < 5 ||
+        phone.replace(/\D/g, '').length > 20) return this.t('toolbox.qrPhoneError');
+    } else if (this.qrTemplateMode === 'email') {
+      const email: string = this.qrEmailAddress.trim();
+      if (email.length === 0) return this.t('toolbox.qrRequiredError');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return this.t('toolbox.qrEmailError');
+    } else if (this.qrTemplateMode === 'sms') {
+      const phone: string = this.qrSmsPhone.trim();
+      if (phone.length === 0) return this.t('toolbox.qrRequiredError');
+      if (!phonePattern.test(phone) || phone.replace(/\D/g, '').length < 5 ||
+        phone.replace(/\D/g, '').length > 20) return this.t('toolbox.qrPhoneError');
+      if (controlPattern.test(this.qrSmsBody)) return this.t('toolbox.qrContentError');
+    } else if (this.qrTemplateMode === 'wifi') {
+      const name: string = this.qrWifiName.trim();
+      if (name.length === 0) return this.t('toolbox.qrRequiredError');
+      if (name.length > 32 || controlPattern.test(name)) return this.t('toolbox.qrWifiNameError');
+      if (this.qrWifiPassword.length < 8 || this.qrWifiPassword.length > 63) return this.t('toolbox.qrWifiPasswordError');
+    } else if (this.qrTemplateMode === 'website') {
+      const website: string = this.qrWebsiteUrl.trim();
+      if (website.length === 0) return this.t('toolbox.qrRequiredError');
+      if (!/^https?:\/\/[^\s.]+(?:\.[^\s.]+)+(?:[^\s]*)$/i.test(website)) return this.t('toolbox.qrWebsiteError');
+    } else {
+      const text: string = this.toolInput.trim();
+      if (text.length === 0) return this.t('toolbox.qrRequiredError');
+      if (controlPattern.test(text)) return this.t('toolbox.qrContentError');
+    }
+    return '';
+  }
+
+  private qrContentType(value: string): string {
+    const normalized: string = value.trim().toLowerCase();
+    if (normalized.startsWith('mecard:') || normalized.startsWith('begin:vcard')) return this.t('toolbox.qrContact');
+    if (normalized.startsWith('mailto:')) return this.t('toolbox.qrEmail');
+    if (normalized.startsWith('smsto:') || normalized.startsWith('sms:')) return this.t('toolbox.qrSms');
+    if (normalized.startsWith('wifi:')) return this.t('toolbox.qrWifi');
+    if (normalized.startsWith('http://') || normalized.startsWith('https://')) return this.t('toolbox.qrWebsite');
+    return this.t('toolbox.qrText');
+  }
+
+  private scanTypes(): scanCore.ScanType[] {
+    return this.scanMode === 'qr' ? [scanCore.ScanType.QR_CODE] :
+      (this.scanMode === 'barcode' ? [scanCore.ScanType.CODE128_CODE, scanCore.ScanType.CODE39_CODE,
+        scanCore.ScanType.CODE93_CODE, scanCore.ScanType.EAN8_CODE, scanCore.ScanType.EAN13_CODE,
+        scanCore.ScanType.UPC_A_CODE, scanCore.ScanType.UPC_E_CODE, scanCore.ScanType.CODABAR_CODE] : []);
+  }
+
+  private async scanAndParseQr(): Promise<void> {
+    if (this.scanCameraActive || this.scanCameraStarting) return;
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const manager: abilityAccessCtrl.AtManager = abilityAccessCtrl.createAtManager();
+      const permissionResult: PermissionRequestResult = await manager.requestPermissionsFromUser(context,
+        ['ohos.permission.CAMERA' as Permissions]);
+      if (permissionResult.authResults.length === 0 || permissionResult.authResults[0] !== 0) {
+        this.toolOutput = this.t('toolbox.scanQrFailed') + 'Camera permission denied';
+        return;
+      }
+      this.scanCameraActive = true;
+    } catch (error) {
+      const message: string = this.errorMessage(error as Error);
+      if (message.length > 0) this.toolOutput = this.t('toolbox.scanQrFailed') + message;
+    }
+  }
+
+  private startCameraSurface(surfaceId: string): void {
+    if (!this.scanCameraActive || this.scanCameraStarting) return;
+    this.scanCameraStarting = true;
+    try {
+      const scanTypes: scanCore.ScanType[] = this.scanTypes();
+      customScan.init(scanTypes.length > 0 ? { scanTypes: scanTypes } : {});
+      customScan.start({ width: 360, height: 440, surfaceId: surfaceId },
+        (error: BusinessError, results: Array<scanBarcode.ScanResult>): void => {
+          this.scanCameraStarting = false;
+          if (error !== undefined && error !== null) {
+            this.toolOutput = this.t('toolbox.scanQrFailed') + error.message;
+            this.stopCameraScan();
+            return;
+          }
+          if (results.length === 0) return;
+          const value: string = results[0].originalValue === undefined ? '' : results[0].originalValue.trim();
+          if (value.length === 0) return;
+          this.toolInput = value;
+          this.toolOutput = this.t('toolbox.qrParsedType') + this.qrContentType(value) + '\n' +
+            this.t('toolbox.qrParsedContent') + value;
+          this.stopCameraScan();
+        });
+    } catch (error) {
+      this.scanCameraStarting = false;
+      this.toolOutput = this.t('toolbox.scanQrFailed') + this.errorMessage(error as Error);
+      this.stopCameraScan();
+    }
+  }
+
+  private async stopCameraScan(): Promise<void> {
+    if (!this.scanCameraActive && !this.scanCameraStarting) return;
+    this.scanCameraActive = false;
+    this.scanCameraStarting = false;
+    try { await customScan.stop(); } catch (error) {}
+    try { await customScan.release(); } catch (error) {}
+  }
+
+  private async importCodeImage(): Promise<void> {
+    try {
+      const photoPicker: picker.PhotoViewPicker = new picker.PhotoViewPicker();
+      const result: picker.PhotoSelectResult = await photoPicker.select({
+        MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE,
+        maxSelectNumber: 1
+      });
+      if (result.photoUris.length === 0) return;
+      const decoded: scanBarcode.ScanResult[] = await detectBarcode.decode({ uri: result.photoUris[0] });
+      if (decoded.length === 0) {
+        this.toolOutput = this.t('toolbox.scanImageEmpty');
+        return;
+      }
+      this.toolInput = decoded[0].originalValue;
+      this.toolOutput = this.t('toolbox.qrParsedType') + this.qrContentType(decoded[0].originalValue) + '\n' +
+        this.t('toolbox.qrParsedContent') + decoded[0].originalValue;
+    } catch (error) {
+      this.toolOutput = this.t('toolbox.scanQrFailed') + this.errorMessage(error as Error);
+    }
   }
 
   private errorMessage(error: Error): string {
@@ -1111,33 +1427,70 @@ struct ToolboxPage {
     }
     this.networkInFlight = true;
     this.toolOutput = this.t('toolbox.running');
-    const request: http.HttpRequest = http.createHttp();
     try {
-      const url: string = this.toolInput.trim();
-      if (!/^https?:\/\//i.test(url)) {
+      const baseUrl: string = this.toolInput.trim().replace(/\/$/, '');
+      if (!/^https?:\/\//i.test(baseUrl)) {
         throw new Error(this.t('toolbox.urlInvalid'));
       }
-      const start: number = new Date().getTime();
-      const response: http.HttpResponse = await request.request(url, {
-        method: http.RequestMethod.GET,
-        expectDataType: http.HttpDataType.ARRAY_BUFFER,
-        readTimeout: 10000,
-        connectTimeout: 5000
-      });
-      const elapsed: number = Math.max(1, new Date().getTime() - start);
-      const bytes: number = this.responseBytes(response.result);
-      const kbps: number = Math.round(bytes * 8 / elapsed);
-      this.speedKbps = kbps;
-      this.speedElapsedMs = elapsed;
-      this.speedBytes = bytes;
-      this.toolOutput = 'HTTP ' + response.responseCode.toString() +
-        '\n' + this.t('toolbox.downloadedBytes') + bytes.toString() +
-        '\n' + this.t('toolbox.elapsed') + elapsed.toString() + ' ms' +
-        '\n' + this.t('toolbox.throughput') + kbps.toString() + ' kbps';
+      const downUrl: string = baseUrl.includes('speed.cloudflare.com') ?
+        baseUrl + '/__down?bytes=5000000' : baseUrl;
+      const upUrl: string = baseUrl.includes('speed.cloudflare.com') ? baseUrl + '/__up' : baseUrl;
+      const latencyUrl: string = baseUrl.includes('speed.cloudflare.com') ?
+        baseUrl + '/__down?bytes=0' : baseUrl;
+      const latencySamples: number[] = [];
+      this.speedProgress = 5;
+      for (let i = 0; i < 10; i++) {
+        const pingRequest: http.HttpRequest = http.createHttp();
+        const pingStart: number = new Date().getTime();
+        try {
+          await pingRequest.request(latencyUrl + (latencyUrl.includes('?') ? '&' : '?') + 'r=' + new Date().getTime().toString(), {
+            method: http.RequestMethod.GET, expectDataType: http.HttpDataType.ARRAY_BUFFER,
+            readTimeout: 6000, connectTimeout: 4000
+          });
+          latencySamples.push(Math.max(1, new Date().getTime() - pingStart));
+        } finally {
+          pingRequest.destroy();
+        }
+        this.speedProgress = 5 + i * 2;
+      }
+      this.speedPingMs = Math.min(...latencySamples);
+      let weightedJitter: number = 0;
+      for (let i = 2; i < latencySamples.length; i++) {
+        const instant: number = Math.abs(latencySamples[i] - latencySamples[i - 1]);
+        weightedJitter = i === 2 ? instant : (instant > weightedJitter ?
+          weightedJitter * 0.3 + instant * 0.7 : weightedJitter * 0.8 + instant * 0.2);
+      }
+      this.speedJitterMs = Math.round(weightedJitter);
+
+      const downloadStart: number = new Date().getTime();
+      const downloadJobs: Array<Promise<number>> = [];
+      for (let i = 0; i < 6; i++) downloadJobs.push(this.speedDownloadStream(downUrl, i));
+      const downloadResults: number[] = await Promise.all(downloadJobs);
+      const downloadElapsed: number = Math.max(1, new Date().getTime() - downloadStart);
+      const downloadedBytes: number = downloadResults.reduce((sum: number, value: number) => sum + value, 0);
+      this.speedDownloadMbps = Math.round(downloadedBytes * 8 * 100 / downloadElapsed / 1000000) / 100;
+      this.speedProgress = 70;
+
+      const payload: string = this.buildUploadPayload(2097152);
+      const uploadStart: number = new Date().getTime();
+      const uploadJobs: Array<Promise<number>> = [];
+      for (let i = 0; i < 4; i++) uploadJobs.push(this.speedUploadStream(upUrl, payload, i));
+      const uploadResults: number[] = await Promise.all(uploadJobs);
+      const uploadElapsed: number = Math.max(1, new Date().getTime() - uploadStart);
+      const uploadedBytes: number = uploadResults.reduce((sum: number, value: number) => sum + value, 0);
+      this.speedUploadMbps = Math.round(uploadedBytes * 8 * 100 / uploadElapsed / 1000000) / 100;
+      this.speedKbps = Math.round(this.speedDownloadMbps * 1000);
+      this.speedElapsedMs = downloadElapsed + uploadElapsed;
+      this.speedBytes = downloadedBytes;
+      this.speedProgress = 100;
+      this.toolOutput = this.t('toolbox.pingMetric') + this.speedPingMs.toString() + ' ms' +
+        '\n' + this.t('toolbox.jitterMetric') + this.speedJitterMs.toString() + ' ms' +
+        '\n' + this.t('toolbox.downloadMetric') + this.speedDownloadMbps.toString() + ' Mbps' +
+        '\n' + this.t('toolbox.uploadMetric') + this.speedUploadMbps.toString() + ' Mbps' +
+        '\n' + this.t('toolbox.speedMethodNote');
     } catch (error) {
       this.toolOutput = this.t('toolbox.convertError') + this.errorMessage(error as Error);
     } finally {
-      request.destroy();
       this.networkInFlight = false;
     }
   }
@@ -1614,7 +1967,7 @@ struct ToolboxPage {
   }
 
   private generateQrPayload(): void {
-    const payload: string = this.toolInput.trim();
+    const payload: string = this.qrFormPayload();
     if (payload.length === 0) {
       this.toolOutput = this.t('toolbox.inputPlaceholder');
       this.qrRows = [];
@@ -1625,16 +1978,9 @@ struct ToolboxPage {
       const qr: QrMatrixResult = this.buildQrMatrix(payload);
       this.qrRows = this.qrVisualRows(qr.lines);
       this.qrSvgText = this.buildQrSvg(this.qrRows, payload, qr);
-      this.toolOutput = this.t('toolbox.qrPayload') + payload +
-        '\n' + this.t('toolbox.textChars') + payload.length.toString() +
-        '\n' + this.t('toolbox.textBytes') + this.utf8Bytes(payload).length.toString() +
-        '\n' + this.t('toolbox.qrMatrix') + 'Version ' + qr.version.toString() + '-L Byte, ' +
-        qr.size.toString() + 'x' + qr.size.toString() +
-        '\n' + this.t('toolbox.qrCodewords') + qr.dataCodewords.toString() + ' data + ' +
-        qr.eccCodewords.toString() + ' ecc' +
-        '\n' + this.t('toolbox.qrLegend') +
-        '\n' + qr.lines.join('\n') +
-        '\n' + this.t('toolbox.qrNote');
+      this.toolOutput = this.t('toolbox.qrGenerated') + this.t('toolbox.qrTypeLabel') +
+        this.t('toolbox.qr' + this.qrTemplateMode.substring(0, 1).toUpperCase() + this.qrTemplateMode.substring(1)) +
+        '\n' + this.t('toolbox.qrScanHint');
     } catch (error) {
       this.qrRows = [];
       this.qrSvgText = '';
@@ -2054,17 +2400,27 @@ struct ToolboxPage {
   Header() {
     Row() {
       Row() {
-        Image($rawfile('ft_back.svg'))
-          .width(22)
-          .height(22)
-          .colorFilter(createIconColorFilter(this.textPrimary()))
+        Stack() {
+          Image($rawfile('ft_back.svg'))
+            .width(22)
+            .height(22)
+            .colorFilter(createIconColorFilter(this.activeToolKey.length > 0 ? this.textMuted() : this.textPrimary()))
+          if (this.activeToolKey.length > 0) {
+            Image($rawfile('iconoir_slash.svg'))
+              .width(22)
+              .height(22)
+              .colorFilter(createIconColorFilter(this.textMuted()))
+          }
+        }
       }
       .width(44)
       .height(44)
       .justifyContent(FlexAlign.Center)
       .backgroundColor(this.elevatedBg())
       .borderRadius(22)
-      .onClick(() => router.back())
+      .onClick(() => {
+        if (this.activeToolKey.length === 0) router.back();
+      })
 
       Text(this.t('toolbox.title'))
         .fontSize(22)
@@ -2072,7 +2428,16 @@ struct ToolboxPage {
         .fontColor(this.textPrimary())
         .layoutWeight(1)
         .textAlign(TextAlign.Center)
-      Blank().width(44)
+      if (this.activeToolKey.length > 0) {
+        Row() {
+          Image($rawfile('iconoir_xmark.svg')).width(22).height(22)
+            .colorFilter(createIconColorFilter(this.textPrimary()))
+        }.width(44).height(44).justifyContent(FlexAlign.Center)
+          .backgroundColor(this.elevatedBg()).borderRadius(22)
+          .onClick(() => this.closeTool())
+      } else {
+        Blank().width(44)
+      }
     }
     .width('100%')
     .height(50)
@@ -2105,6 +2470,334 @@ struct ToolboxPage {
     .border({ width: 1, color: AppTheme.line(this.themeMode) })
     .borderRadius(14)
     .margin({ top: 8 })
+  }
+
+  private async speedDownloadStream(url: string, index: number): Promise<number> {
+    const request: http.HttpRequest = http.createHttp();
+    try {
+      const separator: string = url.includes('?') ? '&' : '?';
+      const response: http.HttpResponse = await request.request(url + separator + 'stream=' + index.toString() +
+        '&r=' + new Date().getTime().toString(), {
+        method: http.RequestMethod.GET, expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        readTimeout: 30000, connectTimeout: 6000,
+        header: { 'Cache-Control': 'no-cache' }
+      });
+      return this.responseBytes(response.result);
+    } finally {
+      request.destroy();
+    }
+  }
+
+  private async speedUploadStream(url: string, payload: string, index: number): Promise<number> {
+    const request: http.HttpRequest = http.createHttp();
+    try {
+      const separator: string = url.includes('?') ? '&' : '?';
+      await request.request(url + separator + 'stream=' + index.toString(), {
+        method: http.RequestMethod.POST, expectDataType: http.HttpDataType.STRING, extraData: payload,
+        readTimeout: 30000, connectTimeout: 6000,
+        header: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-cache' }
+      });
+      return this.utf8Bytes(payload).length;
+    } finally {
+      request.destroy();
+    }
+  }
+
+  private qrPngFileName(): string {
+    const date: Date = new Date();
+    return 'opentabssh-' + (this.codeMode === 'barcode' ? 'barcode-' : 'qr-') +
+      date.getFullYear().toString() + this.pad(date.getMonth() + 1) + this.pad(date.getDate()) + '-' +
+      this.pad(date.getHours()) + this.pad(date.getMinutes()) + this.pad(date.getSeconds()) + '.png';
+  }
+
+  private async saveQrPreview(): Promise<void> {
+    if (this.qrExporting || (this.qrRows.length === 0 && this.generatedCodeImage === undefined)) return;
+    this.qrExporting = true;
+    let pixelMap: image.PixelMap | undefined = undefined;
+    try {
+      pixelMap = await componentSnapshot.get('qr-export-preview');
+      const packer: image.ImagePacker = image.createImagePacker();
+      let png: ArrayBuffer;
+      try {
+        png = await packer.packing(pixelMap, { format: 'image/png', quality: 100 });
+      } finally {
+        packer.release();
+      }
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const pickerView: picker.DocumentViewPicker = new picker.DocumentViewPicker(context);
+      const options: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      options.newFileNames = [this.qrPngFileName()];
+      const destinations: string[] = await pickerView.save(options);
+      if (destinations.length === 0) return;
+      const output: fs.File = fs.openSync(destinations[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try { fs.writeSync(output.fd, png); } finally { fs.closeSync(output); }
+      this.toolOutput += '\n' + this.t('toolbox.qrPngSaved');
+      promptAction.showToast({ message: this.t('toolbox.qrPngSaved'), duration: 1800 });
+    } catch (error) {
+      this.toolOutput += '\n' + this.t('toolbox.qrPngFailed');
+      promptAction.showToast({ message: this.t('toolbox.qrPngFailed'), duration: 1800 });
+    } finally {
+      if (pixelMap !== undefined) {
+        try { pixelMap.release(); } catch (error) {}
+      }
+      this.qrExporting = false;
+    }
+  }
+
+  private correctionLevel(): generateBarcode.ErrorCorrectionLevel {
+    if (this.qrCorrection === 'L') return generateBarcode.ErrorCorrectionLevel.LEVEL_L;
+    if (this.qrCorrection === 'Q') return generateBarcode.ErrorCorrectionLevel.LEVEL_Q;
+    if (this.qrCorrection === 'H') return generateBarcode.ErrorCorrectionLevel.LEVEL_H;
+    return generateBarcode.ErrorCorrectionLevel.LEVEL_M;
+  }
+
+  private codePixelColor(payload: string): number {
+    const colors: number[] = [0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFEA580C, 0xFFE11D48];
+    if (this.qrColorMode === 'blue') return colors[0];
+    if (this.qrColorMode === 'purple') return colors[1];
+    if (this.qrColorMode === 'green') return colors[2];
+    if (this.qrColorMode === 'orange') return colors[3];
+    if (this.qrColorMode === 'black') return 0xFF111827;
+    let hash: number = 0;
+    for (let index = 0; index < payload.length; index++) hash = (hash * 31 + payload.charCodeAt(index)) >>> 0;
+    return colors[hash % colors.length];
+  }
+
+  private barcodeModuleColor(payload: string): number {
+    return AppTheme.isDark(this.themeMode) ? 0xFFFFFFFF : this.codePixelColor(payload);
+  }
+
+  private barcodeCanvasColor(): number {
+    // Keep the bitmap visually continuous with the elevated preview container.
+    return AppTheme.isDark(this.themeMode) ? 0xFF252A33 : 0xFFF7FAFF;
+  }
+
+  private qrCanvasColor(): number {
+    return AppTheme.isDark(this.themeMode) ? 0xFF252A33 : 0xFFF7FAFF;
+  }
+
+  private qrForegroundColor(payload: string, x: number, y: number, width: number, height: number): number {
+    if (this.qrColorMode === 'black') return AppTheme.isDark(this.themeMode) ? 0xFFF8FAFC : 0xFF111827;
+    if (this.qrColorMode !== 'colorful') return this.codePixelColor(payload);
+    const denominator: number = Math.max(1, width + height - 2);
+    const hex: string = this.rainbowHex(((x + y) / denominator) * 330);
+    return 0xFF000000 | Number.parseInt(hex.substring(1), 16);
+  }
+
+  private argbChannels(color: number): number[] {
+    // PixelMaps created from a raw buffer are BGRA on the target HarmonyOS device even when the
+    // public option is RGBA_8888. Writing B,G,R keeps the rendered color equal to the ARGB value.
+    return [color & 0xFF, (color >>> 8) & 0xFF, (color >>> 16) & 0xFF, (color >>> 24) & 0xFF];
+  }
+
+  private async normalizeBarcodeColors(pixelMap: image.PixelMap, payload: string): Promise<image.PixelMap> {
+    const info: image.ImageInfo = await pixelMap.getImageInfo();
+    const width: number = info.size.width;
+    const height: number = info.size.height;
+    if (width <= 0 || height <= 0) return pixelMap;
+    const bytes: Uint8Array = new Uint8Array(width * height * 4);
+    await pixelMap.readPixelsToBuffer(bytes.buffer);
+    // ScanKit output color roles vary between device releases. A corner is always in the quiet
+    // zone, so use its actual pixel as the background reference instead of trusting option names.
+    const cornerRed: number = bytes[0];
+    const cornerGreen: number = bytes[1];
+    const cornerBlue: number = bytes[2];
+    const background: number[] = this.argbChannels(this.barcodeCanvasColor());
+    const foreground: number[] = this.argbChannels(this.barcodeModuleColor(payload));
+    for (let index = 0; index + 3 < bytes.length; index += 4) {
+      const redDelta: number = bytes[index] - cornerRed;
+      const greenDelta: number = bytes[index + 1] - cornerGreen;
+      const blueDelta: number = bytes[index + 2] - cornerBlue;
+      const isBackground: boolean = redDelta * redDelta + greenDelta * greenDelta + blueDelta * blueDelta < 900;
+      const target: number[] = isBackground ? background : foreground;
+      bytes[index] = target[0];
+      bytes[index + 1] = target[1];
+      bytes[index + 2] = target[2];
+      bytes[index + 3] = target[3];
+    }
+    return await image.createPixelMap(bytes.buffer, {
+      size: { width: width, height: height },
+      pixelFormat: image.PixelMapFormat.RGBA_8888,
+      editable: false
+    });
+  }
+
+  private async normalizeQrPixelMap(pixelMap: image.PixelMap, payload: string): Promise<image.PixelMap> {
+    const info: image.ImageInfo = await pixelMap.getImageInfo();
+    const width: number = info.size.width;
+    const height: number = info.size.height;
+    if (width <= 0 || height <= 0) return pixelMap;
+    const bytes: Uint8Array = new Uint8Array(width * height * 4);
+    await pixelMap.readPixelsToBuffer(bytes.buffer);
+    const cornerRed: number = bytes[0];
+    const cornerGreen: number = bytes[1];
+    const cornerBlue: number = bytes[2];
+    const background: number[] = this.argbChannels(this.qrCanvasColor());
+    const grid: number[] = this.detectQrGrid(bytes, width, height, cornerRed, cornerGreen, cornerBlue);
+    for (let index = 0; index + 3 < bytes.length; index += 4) {
+      const redDelta: number = bytes[index] - cornerRed;
+      const greenDelta: number = bytes[index + 1] - cornerGreen;
+      const blueDelta: number = bytes[index + 2] - cornerBlue;
+      let isBackground: boolean = redDelta * redDelta + greenDelta * greenDelta + blueDelta * blueDelta < 900;
+      const pixel: number = index / 4;
+      const x: number = pixel % width;
+      const y: number = Math.floor(pixel / width);
+      if (!isBackground && this.qrStyle !== 'square' && grid[0] > 2) {
+        const pitch: number = grid[0];
+        const moduleX: number = Math.floor((x - grid[1]) / pitch);
+        const moduleY: number = Math.floor((y - grid[2]) / pitch);
+        const localX: number = ((x - grid[1]) % pitch + pitch) % pitch;
+        const localY: number = ((y - grid[2]) % pitch + pitch) % pitch;
+        const center: number = (pitch - 1) / 2;
+        if (this.qrStyle === 'dot') {
+          const dx: number = localX - center;
+          const dy: number = localY - center;
+          isBackground = dx * dx + dy * dy > pitch * pitch * 0.23;
+        } else {
+          const inset: number = Math.max(1, Math.floor(pitch * 0.18));
+          const cornerX: number = Math.min(localX, pitch - 1 - localX);
+          const cornerY: number = Math.min(localY, pitch - 1 - localY);
+          if (cornerX < inset && cornerY < inset) {
+            const dx: number = inset - cornerX;
+            const dy: number = inset - cornerY;
+            isBackground = dx * dx + dy * dy > inset * inset;
+          }
+        }
+      }
+      const target: number[] = isBackground ? background : this.argbChannels(
+        this.qrForegroundColor(payload, x, y, width, height));
+      bytes[index] = target[0];
+      bytes[index + 1] = target[1];
+      bytes[index + 2] = target[2];
+      bytes[index + 3] = target[3];
+    }
+    return await image.createPixelMap(bytes.buffer, {
+      size: { width: width, height: height },
+      pixelFormat: image.PixelMapFormat.RGBA_8888,
+      editable: false
+    });
+  }
+
+  private detectQrGrid(bytes: Uint8Array, width: number, height: number,
+    cornerRed: number, cornerGreen: number, cornerBlue: number): number[] {
+    const histogram: number[] = new Array<number>(48).fill(0);
+    let firstX: number = width;
+    let firstY: number = height;
+    let lastX: number = 0;
+    let lastY: number = 0;
+    for (let y = 0; y < height; y += 2) {
+      let previous: boolean = false;
+      let run: number = 0;
+      for (let x = 0; x < width; x++) {
+        const index: number = (y * width + x) * 4;
+        const dr: number = bytes[index] - cornerRed;
+        const dg: number = bytes[index + 1] - cornerGreen;
+        const db: number = bytes[index + 2] - cornerBlue;
+        const foreground: boolean = dr * dr + dg * dg + db * db >= 900;
+        if (foreground) {
+          firstX = Math.min(firstX, x); firstY = Math.min(firstY, y);
+          lastX = Math.max(lastX, x); lastY = Math.max(lastY, y);
+        }
+        if (x === 0 || foreground === previous) {
+          run++;
+        } else {
+          if (run >= 3 && run < histogram.length) histogram[run]++;
+          run = 1;
+        }
+        previous = foreground;
+      }
+      if (run >= 3 && run < histogram.length) histogram[run]++;
+    }
+    let pitch: number = 0;
+    let best: number = 0;
+    for (let size = 4; size < histogram.length; size++) {
+      if (histogram[size] > best) { best = histogram[size]; pitch = size; }
+    }
+    return [pitch, firstX, firstY, lastX, lastY];
+  }
+
+  private async generateVisualCode(): Promise<void> {
+    const validationError: string = this.qrValidationError();
+    if (validationError.length > 0) {
+      this.generatedCodeImage = undefined;
+      this.qrRows = [];
+      this.qrSvgText = '';
+      this.toolOutput = validationError;
+      return;
+    }
+    const payload: string = this.qrFormPayload();
+    if (payload.length === 0) {
+      this.toolOutput = this.t('toolbox.qrFormRequired');
+      this.generatedCodeImage = undefined;
+      return;
+    }
+    try {
+      const generatedImage: image.PixelMap = await generateBarcode.createBarcode(payload, {
+        scanType: this.codeMode === 'barcode' ? scanCore.ScanType.CODE128_CODE : scanCore.ScanType.QR_CODE,
+        width: this.codeMode === 'barcode' ? 720 : 520,
+        height: this.codeMode === 'barcode' ? 260 : 520,
+        // Real-device output shows that pixelMapColor paints the quiet zone and backgroundColor
+        // paints the encoded modules. Match the barcode canvas to its surrounding container; in
+        // dark mode use white bars, while light mode preserves the selected original color.
+        backgroundColor: 0xFF000000,
+        pixelMapColor: 0xFFFFFFFF,
+        margin: 4,
+        level: this.codeMode === 'qr' ? this.correctionLevel() : undefined
+      });
+      let verified: boolean = false;
+      if (this.codeMode === 'barcode') {
+        // Verify the standards-compliant black-on-white source before applying the requested
+        // dark-theme inverse presentation.
+        verified = await this.verifyGeneratedCode(generatedImage, payload);
+        this.generatedCodeImage = await this.normalizeBarcodeColors(generatedImage, payload);
+        generatedImage.release();
+      } else {
+        verified = await this.verifyGeneratedCode(generatedImage, payload);
+        this.generatedCodeImage = await this.normalizeQrPixelMap(generatedImage, payload);
+        generatedImage.release();
+      }
+      this.qrRows = [];
+      this.qrSvgText = '';
+      if (this.codeMode === 'qr') {
+        try {
+          const styledQr: QrMatrixResult = this.buildQrMatrix(payload);
+          this.qrRows = this.qrVisualRows(styledQr.lines);
+        } catch (error) {
+          // Long payloads remain available through the system-generated image.
+        }
+      }
+      this.toolOutput = this.t(this.codeMode === 'qr' ? 'toolbox.qrGeneratedSimple' : 'toolbox.barcodeGenerated');
+      this.toolOutput += '\n' + this.t(verified ? 'toolbox.codeVerifyPassed' : 'toolbox.codeVerifyFailed');
+    } catch (error) {
+      this.generatedCodeImage = undefined;
+      if (this.codeMode === 'qr' && this.errorMessage(error as Error).indexOf('Emulator is not supported') >= 0) {
+        // ScanKit does not create codes on the emulator. Keep QR generation useful there by falling back to
+        // the application's own matrix renderer; physical devices still use ScanKit and the decode self-test.
+        this.generateQrPayload();
+      } else {
+        this.qrRows = [];
+        this.qrSvgText = '';
+        this.toolOutput = this.t('toolbox.convertError') + this.errorMessage(error as Error);
+      }
+    }
+  }
+
+  private async verifyGeneratedCode(pixelMap: image.PixelMap, expected: string): Promise<boolean> {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const path: string = context.cacheDir + '/generated-code-self-test.png';
+    const packer: image.ImagePacker = image.createImagePacker();
+    try {
+      const packed: ArrayBuffer = await packer.packing(pixelMap, { format: 'image/png', quality: 100 });
+      const output = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+      try { fs.writeSync(output.fd, packed); } finally { fs.closeSync(output); }
+      const results: scanBarcode.ScanResult[] = await detectBarcode.decode({ uri: path });
+      return results.some((item: scanBarcode.ScanResult) => item.originalValue === expected);
+    } catch (error) {
+      return false;
+    } finally {
+      try { packer.release(); } catch (error) {}
+      try { fs.unlinkSync(path); } catch (error) {}
+    }
   }
 
   private activeTool(): ToolboxItem | undefined {
@@ -2232,41 +2925,199 @@ struct ToolboxPage {
 
   @Builder
   QrPreview() {
-    if (this.qrRows.length > 0) {
+    if (this.codeMode === 'qr' && this.qrRows.length > 0) {
       Column({ space: 10 }) {
-        Text(this.t('toolbox.qrPreview'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.textSecond())
-          .width('100%')
-
-        Column() {
-          ForEach(this.qrRows, (row: QrVisualRow) => {
+        Stack() {
+          Column() {
+            ForEach(this.qrRows, (row: QrVisualRow) => {
+              Row() {
+                ForEach(row.cells, (cell: QrVisualCell) => {
+                  if (cell.dark) {
+                    if (this.qrStyle === 'dot') {
+                      Circle().width(7).height(7).fill(this.qrModuleColor(cell.key))
+                    } else {
+                      Blank().width(7).height(7).backgroundColor(this.qrModuleColor(cell.key))
+                        .borderRadius(this.qrStyle === 'pixel' ? 2 : 0)
+                    }
+                  } else {
+                    Blank().width(7).height(7).backgroundColor(this.qrCanvasBg())
+                  }
+                }, (cell: QrVisualCell) => cell.key)
+              }.height(7)
+            }, (row: QrVisualRow) => row.key)
+          }.padding(14).backgroundColor(this.qrCanvasBg()).borderRadius(10)
+          if (this.qrLogo === 'import' && this.qrLogoUri.length > 0) {
             Row() {
-              ForEach(row.cells, (cell: QrVisualCell) => {
-                Blank()
-                  .width(6)
-                  .height(6)
-                  .backgroundColor(cell.dark ? '#111827' : '#FFFFFF')
-              }, (cell: QrVisualCell) => cell.key)
-            }
-            .height(6)
-          }, (row: QrVisualRow) => row.key)
-        }
-        .padding(10)
-        .backgroundColor(Color.White)
-        .borderRadius(16)
-        .shadow({ radius: 6, color: '#22000000', offsetY: 2 })
-
-        Text(this.t('toolbox.qrSvgReady'))
-          .fontSize(12)
-          .fontColor(this.textMuted())
-          .textAlign(TextAlign.Center)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .padding({ top: 4, bottom: 4 })
+              Image(this.qrLogoUri).width(32).height(32).objectFit(ImageFit.Cover).borderRadius(7)
+            }.width(44).height(44).justifyContent(FlexAlign.Center)
+              .backgroundColor(this.qrCanvasBg()).borderRadius(10)
+          }
+        }.id('qr-export-preview')
+        Text(this.t('toolbox.qrPreview')).fontSize(12).fontColor(this.textMuted())
+      }.width('100%').alignItems(HorizontalAlign.Center)
+    } else if (this.generatedCodeImage !== undefined) {
+      Column({ space: 10 }) {
+        Stack() {
+          Image(this.generatedCodeImage)
+            .width(this.codeMode === 'barcode' ? '100%' : 232)
+            .height(this.codeMode === 'barcode' ? 112 : 232)
+            .objectFit(ImageFit.Contain)
+            .borderRadius(0)
+          if (this.codeMode === 'qr' && this.qrLogo === 'import' && this.qrLogoUri.length > 0) {
+            Row() {
+              Image(this.qrLogoUri).width(32).height(32).objectFit(ImageFit.Cover).borderRadius(7)
+            }.width(44).height(44).justifyContent(FlexAlign.Center)
+              .backgroundColor(this.qrCanvasBg()).borderRadius(10)
+          }
+        }.width('100%').height(this.codeMode === 'barcode' ? 126 : 246).id('qr-export-preview')
+        Text(this.t(this.codeMode === 'barcode' ? 'toolbox.barcodePreview' : 'toolbox.qrPreview'))
+          .fontSize(12).fontColor(this.textMuted())
+      }.width('100%')
     }
+  }
+
+  private qrModuleColor(key: string): string {
+    if (this.qrColorMode === 'blue') return AppTheme.isDark(this.themeMode) ? '#60A5FA' : '#2563EB';
+    if (this.qrColorMode === 'purple') return AppTheme.isDark(this.themeMode) ? '#A78BFA' : '#7C3AED';
+    if (this.qrColorMode === 'green') return AppTheme.isDark(this.themeMode) ? '#34D399' : '#059669';
+    if (this.qrColorMode === 'orange') return AppTheme.isDark(this.themeMode) ? '#FB923C' : '#EA580C';
+    if (this.qrColorMode === 'black') return AppTheme.isDark(this.themeMode) ? '#F8FAFC' : '#111827';
+    const parts: string[] = key.split('-');
+    const row: number = parts.length > 0 ? Number(parts[0]) : 0;
+    const col: number = parts.length > 1 ? Number(parts[1]) : 0;
+    const denominator: number = Math.max(1, (this.qrRows.length - 1) * 2);
+    return this.rainbowHex(((row + col) / denominator) * 330);
+  }
+
+  private rainbowHex(hue: number): string {
+    const chroma: number = 0.78;
+    const segment: number = hue / 60;
+    const x: number = chroma * (1 - Math.abs(segment % 2 - 1));
+    let red: number = 0;
+    let green: number = 0;
+    let blue: number = 0;
+    if (segment < 1) { red = chroma; green = x; }
+    else if (segment < 2) { red = x; green = chroma; }
+    else if (segment < 3) { green = chroma; blue = x; }
+    else if (segment < 4) { green = x; blue = chroma; }
+    else if (segment < 5) { red = x; blue = chroma; }
+    else { red = chroma; blue = x; }
+    const offset: number = 0.10;
+    return '#' + this.hexByte((red + offset) * 255) + this.hexByte((green + offset) * 255) +
+      this.hexByte((blue + offset) * 255);
+  }
+
+  private hexByte(value: number): string {
+    const bounded: number = Math.max(0, Math.min(255, Math.round(value)));
+    const text: string = bounded.toString(16).toUpperCase();
+    return text.length === 1 ? '0' + text : text;
+  }
+
+  private qrCanvasBg(): string {
+    this.effectiveTheme;
+    return AppTheme.elevatedBg(this.themeMode);
+  }
+
+  @Builder
+  QrOptionSelector(optionKey: string, color: string, menu: MenuElement[]) {
+    Row({ space: 6 }) {
+      Circle().width(8).height(8).fill(color)
+      Text(this.qrOptionLabel(optionKey)).fontSize(10).fontColor(this.textMuted())
+      Text(this.qrOptionValue(optionKey)).fontSize(12).fontWeight(FontWeight.Medium).fontColor(color).layoutWeight(1)
+      Image($rawfile('ft_up.svg')).width(13).height(13).rotate({ angle: 180 })
+        .colorFilter(createIconColorFilter(color))
+    }.width('48%').height(38).padding({ left: 10, right: 9 }).margin({ right: 6, bottom: 7 })
+      .backgroundColor(this.elevatedBg()).borderRadius(11)
+      .id('qr-option-' + optionKey + '-' + this.qrOptionRevision.toString())
+      .bindMenu(menu, { placement: Placement.Bottom, showInSubWindow: false, backgroundColor: this.cardBg() })
+  }
+
+  private qrOptionLabel(optionKey: string): string {
+    if (optionKey === 'template') return this.t('toolbox.qrTemplateTitle');
+    if (optionKey === 'correction') return this.t('toolbox.qrCorrectionTitle');
+    if (optionKey === 'style') return this.t('toolbox.qrStyleTitle');
+    if (optionKey === 'logo') return this.t('toolbox.qrLogoTitle');
+    return this.t('toolbox.qrColorTitle');
+  }
+
+  private qrOptionValue(optionKey: string): string {
+    if (optionKey === 'template') return this.qrTemplateLabel(this.qrTemplateMode);
+    if (optionKey === 'correction') return this.qrCorrection;
+    if (optionKey === 'style') return this.qrStyleLabel(this.qrStyle);
+    if (optionKey === 'logo') return this.qrLogoLabel(this.qrLogo);
+    return this.qrColorLabel(this.qrColorMode);
+  }
+
+  @Builder
+  QrField(label: string, value: string, changed: (value: string) => void) {
+    Column({ space: 5 }) {
+      Text(label).fontSize(12).fontColor(this.textSecond()).width('100%')
+      TextInput({ placeholder: label, text: value })
+        .height(42).fontSize(14).fontColor(this.textPrimary()).placeholderColor(this.textMuted())
+        .backgroundColor(this.elevatedBg()).borderRadius(11).padding({ left: 12, right: 12 })
+        .onChange(changed)
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  QrFormFields() {
+    Column({ space: 10 }) {
+      if (this.qrTemplateMode === 'contact') {
+        this.QrField(this.t('toolbox.qrNameField'), this.qrContactName, (value: string) => this.qrContactName = value)
+        this.QrField(this.t('toolbox.qrPhoneField'), this.qrContactPhone, (value: string) => this.qrContactPhone = value)
+      } else if (this.qrTemplateMode === 'email') {
+        this.QrField(this.t('toolbox.qrEmailField'), this.qrEmailAddress, (value: string) => this.qrEmailAddress = value)
+        this.QrField(this.t('toolbox.qrSubjectField'), this.qrEmailSubject, (value: string) => this.qrEmailSubject = value)
+        this.QrField(this.t('toolbox.qrContentField'), this.qrEmailBody, (value: string) => this.qrEmailBody = value)
+      } else if (this.qrTemplateMode === 'sms') {
+        this.QrField(this.t('toolbox.qrPhoneField'), this.qrSmsPhone, (value: string) => this.qrSmsPhone = value)
+        this.QrField(this.t('toolbox.qrContentField'), this.qrSmsBody, (value: string) => this.qrSmsBody = value)
+      } else if (this.qrTemplateMode === 'wifi') {
+        this.QrField(this.t('toolbox.qrWifiNameField'), this.qrWifiName, (value: string) => this.qrWifiName = value)
+        this.QrField(this.t('toolbox.qrWifiPasswordField'), this.qrWifiPassword, (value: string) => this.qrWifiPassword = value)
+      } else if (this.qrTemplateMode === 'website') {
+        this.QrField(this.t('toolbox.qrWebsiteField'), this.qrWebsiteUrl, (value: string) => this.qrWebsiteUrl = value)
+      } else {
+        this.ToolInputBox(this.t('toolbox.qrTextField'))
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  ScanGuide() {
+    Column({ space: 8 }) {
+      if (this.scanCameraActive) {
+        Stack({ alignContent: Alignment.Center }) {
+          XComponent({ id: 'toolboxScanner', type: XComponentType.SURFACE,
+            controller: this.scanSurfaceController })
+            .width(360).height(440)
+            .onLoad((): void => this.startCameraSurface(this.scanSurfaceController.getXComponentSurfaceId()))
+          this.CameraScanCorners()
+        }.width('100%').height(440).backgroundColor('#101318').borderRadius(16).clip(true)
+      }
+      Text(this.t(this.scanMode === 'barcode' ? 'toolbox.scanBarcodeGuide' :
+        (this.scanMode === 'qr' ? 'toolbox.scanQrGuide' : 'toolbox.scanAutoGuide')))
+        .fontSize(11).fontColor(this.textMuted()).textAlign(TextAlign.Center)
+    }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 6, bottom: 6 })
+  }
+
+  @Builder
+  CameraScanCorners() {
+    Stack() {
+      Column().width(28).height(28)
+        .border({ width: { left: 3, top: 3 }, color: '#FFFFFF' }).position({ x: 0, y: 0 })
+      Column().width(28).height(28)
+        .border({ width: { right: 3, top: 3 }, color: '#FFFFFF' })
+        .position({ x: this.scanMode === 'barcode' ? 252 : 182, y: 0 })
+      Column().width(28).height(28)
+        .border({ width: { left: 3, bottom: 3 }, color: '#FFFFFF' })
+        .position({ x: 0, y: this.scanMode === 'barcode' ? 112 : 182 })
+      Column().width(28).height(28)
+        .border({ width: { right: 3, bottom: 3 }, color: '#FFFFFF' })
+        .position({ x: this.scanMode === 'barcode' ? 252 : 182, y: this.scanMode === 'barcode' ? 112 : 182 })
+    }
+    .width(this.scanMode === 'barcode' ? 280 : 210)
+    .height(this.scanMode === 'barcode' ? 140 : 210)
   }
 
   private outputLines(): string[] {
@@ -2346,10 +3197,21 @@ struct ToolboxPage {
 
   @Builder
   SpeedDashboard() {
-    Row({ space: 8 }) {
-      this.MetricCard(this.t('toolbox.throughput'), this.speedKbps.toString() + ' kbps', '#1976C9')
-      this.MetricCard(this.t('toolbox.elapsed'), this.speedElapsedMs.toString() + ' ms', '#E18428')
-      this.MetricCard(this.t('toolbox.downloadedBytes'), this.speedBytes.toString(), '#0F9D8A')
+    Column({ space: 10 }) {
+      Stack() {
+        Progress({ value: this.speedProgress, total: 100, type: ProgressType.Ring })
+          .width(126).height(126).color(this.activeToolColor()).backgroundColor(this.chipBg())
+        Column({ space: 2 }) {
+          Text(this.speedDownloadMbps.toString()).fontSize(28).fontWeight(FontWeight.Bold).fontColor(this.textPrimary())
+          Text('Mbps').fontSize(11).fontColor(this.textSecond())
+          Text(this.t('toolbox.downloadMetric')).fontSize(9).fontColor(this.textMuted())
+        }
+      }.width('100%').height(138)
+      Row({ space: 8 }) {
+        this.MetricCard(this.t('toolbox.pingMetric'), this.speedPingMs.toString() + ' ms', '#7C5CE5')
+        this.MetricCard(this.t('toolbox.jitterMetric'), this.speedJitterMs.toString() + ' ms', '#E18428')
+        this.MetricCard(this.t('toolbox.uploadMetric'), this.speedUploadMbps.toString() + ' Mbps', '#0F9D8A')
+      }.width('100%')
     }.width('100%')
   }
 
@@ -2419,13 +3281,17 @@ struct ToolboxPage {
               .fontSize(10).fontColor(this.networkInFlight ? AppTheme.warningText(this.themeMode) :
                 AppTheme.successText(this.themeMode))
           }.margin({ right: 8 })
-          Button(this.t('common.close'))
-            .height(34)
-            .fontSize(12)
-            .fontColor(this.textSecond())
-            .backgroundColor(this.chipBg())
-            .borderRadius(17)
-            .onClick(() => this.closeTool())
+          if (this.activeToolKey === 'toolbox.qr') {
+            Row() {
+              Text(this.codeMode === 'qr' ? this.t('toolbox.qrMode') : this.t('toolbox.barcodeMode'))
+                .fontSize(11).fontColor(this.activeToolColor())
+            }.height(30).padding({ left: 10, right: 10 }).backgroundColor(this.chipBg()).borderRadius(15)
+              .onClick(() => {
+                this.codeMode = this.codeMode === 'qr' ? 'barcode' : 'qr';
+                this.generatedCodeImage = undefined;
+                this.qrRows = [];
+              })
+          }
         }
         .width('100%').height(52).padding({ left: 2, right: 2 })
 
@@ -2450,7 +3316,24 @@ struct ToolboxPage {
           }
           .width('100%')
         } else {
-          this.ToolInputBox(this.t('toolbox.inputPlaceholder'))
+          if (this.activeToolKey === 'toolbox.qr') {
+            this.QrOptionSelector('template', '#E11D48', this.qrTemplateMenu())
+            if (this.codeMode === 'qr') {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                this.QrOptionSelector('correction', '#2563EB', this.qrCorrectionMenu())
+                this.QrOptionSelector('style', '#7C3AED', this.qrStyleMenu())
+                this.QrOptionSelector('logo', '#059669', this.qrLogoMenu())
+                this.QrOptionSelector('color', '#EA580C', this.qrColorMenu())
+              }.width('100%')
+            }
+          }
+          if (this.activeToolKey === 'toolbox.qr') {
+            this.QrFormFields()
+          } else if (this.activeToolKey === 'toolbox.scanQr') {
+            this.ScanGuide()
+          } else {
+            this.ToolInputBox(this.t('toolbox.inputPlaceholder'))
+          }
           Flex({ wrap: FlexWrap.Wrap }) {
             if (this.activeToolKey === 'toolbox.json') {
               this.ActionButton(this.t('toolbox.format'), false, () => this.formatJson(true))
@@ -2471,8 +3354,7 @@ struct ToolboxPage {
               this.ActionButton('kg -> lb', this.unitMode === 'kg_lb', () => this.convertUnit('kg_lb'))
               this.ActionButton('lb -> kg', this.unitMode === 'lb_kg', () => this.convertUnit('lb_kg'))
             } else if (this.activeToolKey === 'toolbox.speed') {
-              this.ActionButton(this.t('toolbox.downloadTest'), this.networkInFlight, () => this.runSpeedTest())
-              this.ActionButton(this.t('toolbox.uploadTest'), this.networkInFlight, () => this.runUploadTest())
+              this.ActionButton(this.t('toolbox.startSpeedTest'), this.networkInFlight, () => this.runSpeedTest())
             } else if (this.activeToolKey === 'toolbox.nginx') {
               this.ActionButton(this.t('toolbox.analyze'), false, () => this.analyzeNginxConfig())
               this.ActionButton(this.t('toolbox.nginxImportInclude'), this.nginxImporting, () => this.importNginxIncludeFile())
@@ -2483,8 +3365,16 @@ struct ToolboxPage {
             } else if (this.activeToolKey === 'toolbox.portScan') {
               this.ActionButton(this.t('toolbox.scan'), this.networkInFlight, () => this.runPortScan())
             } else if (this.activeToolKey === 'toolbox.qr') {
-              this.ActionButton(this.t('toolbox.generate'), false, () => this.generateQrPayload())
-              this.ActionButton(this.t('toolbox.qrSaveSvg'), this.qrExporting, () => this.exportQrSvg())
+              this.ActionButton(this.t('toolbox.generate'), false, () => this.generateVisualCode())
+              if (this.qrRows.length > 0 || this.generatedCodeImage !== undefined) {
+                this.ActionButton(this.t('toolbox.qrSavePng'), this.qrExporting, () => this.saveQrPreview())
+              }
+            } else if (this.activeToolKey === 'toolbox.scanQr') {
+              this.ActionButton(this.t('toolbox.scanModeAuto'), this.scanMode === 'auto', () => this.scanMode = 'auto')
+              this.ActionButton(this.t('toolbox.qrMode'), this.scanMode === 'qr', () => this.scanMode = 'qr')
+              this.ActionButton(this.t('toolbox.barcodeMode'), this.scanMode === 'barcode', () => this.scanMode = 'barcode')
+              this.ActionButton(this.t('toolbox.scanQrAction'), false, () => this.scanAndParseQr())
+              this.ActionButton(this.t('toolbox.scanImportImage'), false, () => this.importCodeImage())
             }
           }
           .width('100%')

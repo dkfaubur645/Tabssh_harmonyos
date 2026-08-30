@@ -63,3 +63,11 @@ Before publishing a source or binary release:
 ## Maintenance Note
 
 This file is a living inventory. It is not legal advice. When dependencies are added, updated, vendored, linked, or redistributed, update this file in the same pull request or commit.
+# LibreSpeed algorithm reference
+
+The native network speed test adapts the multistream transfer, grace-period sampling,
+minimum-latency and weighted-jitter approach documented by LibreSpeed.
+
+Copyright (C) 2016-2024 Federico Dossena and contributors.
+Licensed under the GNU Lesser General Public License, version 3 or later.
+Source: https://github.com/librespeed/speedtest

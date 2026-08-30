@@ -40,6 +40,8 @@
 | `settings_timer.svg` | `timer.svg` | 时间/历史 |
 | `settings_tune.svg` | `settings.svg` | 设置 |
 | `iconoir_toolbox.svg` | `suitcase.svg` | 工具箱 |
+| `iconoir_xmark.svg` | `xmark.svg` | 关闭当前工具 |
+| `iconoir_slash.svg` | `slash.svg` | 工具打开时禁用页面级返回 |
 | `settings_update.svg` | `refresh-double.svg` | 同步/导入导出 |
 | `sr_add.svg` | `plus.svg` | 添加监控设备 |
 | `sr_plug.svg` | `ev-plug.svg` | 连接监控 |
@@ -56,4 +58,4 @@
 
 ## 审计
 
-`scripts/audit_project.ps1` 检查 rawfile 中包含 75 个 Iconoir SVG，均保持 1.5 线宽/currentColor stroke。监控未连接时显示 `link` 并逆时针旋转 45°，连接后显示 `link-slash` 作为断开动作；设备网页入口使用 `open-in-browser`。页面内功能图标优先保持唯一，返回与下拉箭头等通用导航标记除外。
+`scripts/audit_project.ps1` 检查 rawfile 中包含 77 个 Iconoir SVG，均保持 1.5 线宽/currentColor stroke。监控未连接时显示 `link` 并逆时针旋转 45°，连接后显示 `link-slash` 作为断开动作；设备网页入口使用 `open-in-browser`。页面内功能图标优先保持唯一，返回与下拉箭头等通用导航标记除外。
